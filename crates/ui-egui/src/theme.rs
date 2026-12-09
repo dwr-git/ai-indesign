@@ -14,14 +14,10 @@ pub enum Brightness {
     Light,
     /// Accessibility: black chrome, white text, yellow selection and focus.
     HighContrast,
-    /// AI Вёрстка's Brand theme: navy chrome, the brand's blue-violet accent, solid black menus
-    /// and windows with a strong shadow, and the brand backdrop round the pages (which stay white).
-    Brand,
 }
 
 impl Brightness {
-    pub const ALL: [Brightness; 6] =
-        [Brightness::Brand, Brightness::Dark, Brightness::MediumDark, Brightness::MediumLight, Brightness::Light, Brightness::HighContrast];
+    pub const ALL: [Brightness; 5] = [Brightness::Dark, Brightness::MediumDark, Brightness::MediumLight, Brightness::Light, Brightness::HighContrast];
     pub fn label(self) -> &'static str {
         match self {
             Brightness::Dark => "Dark",
@@ -29,7 +25,6 @@ impl Brightness {
             Brightness::MediumLight => "Medium Light",
             Brightness::Light => "Light",
             Brightness::HighContrast => "High Contrast",
-            Brightness::Brand => "Brand",
         }
     }
     pub fn id(self) -> &'static str {
@@ -39,7 +34,6 @@ impl Brightness {
             Brightness::MediumLight => "mediumLight",
             Brightness::Light => "light",
             Brightness::HighContrast => "highContrast",
-            Brightness::Brand => "brand",
         }
     }
     pub fn parse(s: &str) -> Option<Self> {
@@ -51,14 +45,6 @@ impl Brightness {
 #[derive(Clone, Copy, Debug)]
 pub struct Tokens {
     pub dark: bool,
-    /// The Brand theme: black menus and windows with a strong shadow, the brand backdrop round
-    /// the pages ([`paint_brand_backdrop`]).
-    pub brand: bool,
-    /// AI Вёрстка's Light and Dark: our neumorphic palettes (soft blue-grey chrome, rounded
-    /// controls, tinted soft shadows).
-    pub neu: bool,
-    /// Text and icons drawn on `accent_strong` (white, but dark on the Dark theme's light blue).
-    pub on_accent: Color32,
     pub app_bar: Color32,
     pub panel: Color32,
     pub panel_darker: Color32,
@@ -116,9 +102,6 @@ impl Tokens {
     pub fn for_brightness(b: Brightness) -> Self {
         let dark = Tokens {
             dark: true,
-            brand: false,
-            neu: false,
-            on_accent: Color32::WHITE,
             app_bar: hex(0x262626),
             panel: hex(0x323232),
             panel_darker: hex(0x282828),
@@ -158,79 +141,7 @@ impl Tokens {
             caption_close_text: Color32::WHITE,
         };
         match b {
-            // AI Вёрстка's Dark: the NeuDark palette (chrome #262D3A, cards #282F3D, canvas #1B202A,
-            // fields #202632, text #E4EBF6 / #C4CFE0 / #A0ADC2, accent #5CA8FF with dark text on it).
-            Brightness::Dark => Tokens {
-                neu: true,
-                app_bar: hex(0x262d3a),
-                panel: hex(0x282f3d),
-                panel_darker: hex(0x222834),
-                input: hex(0x202632),
-                input_border: hex(0x3b4558),
-                divider: hex(0x1c222c),
-                text: hex(0xc4cfe0),
-                text_strong: hex(0xe4ebf6),
-                text_dim: hex(0xa0adc2),
-                text_disabled: hex(0x657189),
-                icon: hex(0xc4cfe0),
-                hover: hex(0x323a4a),
-                tool_active: hex(0x1e2430),
-                accent: hex(0x8ec6ff),
-                accent_strong: hex(0x5ca8ff),
-                on_accent: hex(0x0b1220),
-                row_selected: hex(0x2c4a6e),
-                pasteboard: hex(0x1b202a),
-                ruler: hex(0x222834),
-                ruler_tick: hex(0x8c98ae),
-                tab_inactive: hex(0x232a36),
-                button: hex(0x2d3544),
-                radius: 6,
-                border: hex(0x1c222c),
-                field_border: hex(0x465166),
-                well: hex(0x1e2430),
-                well_rim: hex(0x3a4456),
-                ruler_text: hex(0xc4cfe0),
-                section_divider: hex(0x232a36),
-                tab_strip: hex(0x232a36),
-                measure_bg: Color32::from_rgba_unmultiplied(0x2b, 0x33, 0x42, 235),
-                ..dark
-            },
-            // The brand gradient's navy (#0a0a0f → #1a1a2e → #16213e) for the chrome, the brand's
-            // blue-violet (#667eea) for the accent; pages stay white.
-            Brightness::Brand => Tokens {
-                brand: true,
-                app_bar: hex(0x0c0d17),
-                panel: hex(0x16182a),
-                panel_darker: hex(0x111222),
-                input: hex(0x1f2238),
-                input_border: hex(0x4a4f75),
-                divider: hex(0x2a2d46),
-                text: hex(0xeef0ff),
-                text_strong: hex(0xffffff),
-                text_dim: hex(0xb7bbd8),
-                text_disabled: hex(0x6b6f8f),
-                icon: hex(0xf3f4ff),
-                hover: hex(0x22253e),
-                tool_active: hex(0x2d3152),
-                accent: hex(0x8a9bff),
-                accent_strong: hex(0x667eea),
-                row_selected: hex(0x2a3066),
-                pasteboard: BRAND_CANVAS,
-                ruler: hex(0x12131f),
-                ruler_tick: hex(0xb7bbd8),
-                tab_inactive: hex(0x0c0d17),
-                button: hex(0x1f2238),
-                radius: 4,
-                border: hex(0x2a2d46),
-                field_border: hex(0x4a4f75),
-                well: hex(0x2a3066),
-                well_rim: hex(0x3a3e5e),
-                ruler_text: hex(0xd8dbf0),
-                section_divider: hex(0x2a2d46),
-                tab_strip: hex(0x0c0d17),
-                measure_bg: Color32::from_rgba_unmultiplied(0x1b, 0x1e, 0x3a, 235),
-                ..dark
-            },
+            Brightness::Dark => dark,
             // Measured from InDesign 2026 (plan/indesign/11-observed-ui.md §1).
             Brightness::MediumDark => Tokens {
                 app_bar: hex(0x535353),
@@ -291,41 +202,34 @@ impl Tokens {
                 tab_strip: hex(0xa6a6a6),
                 ..dark
             },
-            // AI Вёрстка's Light: the NeuLight palette (chrome #E4ECF6, cards #E6EEF8, canvas #D6E0ED,
-            // fields #DCE6F3, text #1E2C42 / #34445E / #4E5E78, accent #3480E2, accent text #1652A8).
             Brightness::Light => Tokens {
                 dark: false,
-                neu: true,
-                app_bar: hex(0xe4ecf6),
-                panel: hex(0xe6eef8),
-                panel_darker: hex(0xdce5f1),
-                input: hex(0xdce6f3),
-                input_border: hex(0xb3c2d6),
-                divider: hex(0xc9d5e5),
-                text: hex(0x34445e),
-                text_strong: hex(0x1e2c42),
-                text_dim: hex(0x4e5e78),
-                text_disabled: hex(0x8d9ab0),
-                icon: hex(0x34445e),
-                hover: hex(0xd5e0ee),
-                tool_active: hex(0xc8d6ea),
-                accent: hex(0x1652a8),
-                accent_strong: hex(0x3480e2),
-                row_selected: hex(0xc2d8f5),
-                pasteboard: hex(0xd6e0ed),
-                ruler: hex(0xe9f0f8),
-                ruler_tick: hex(0x4e5e78),
-                tab_inactive: hex(0xdae3ef),
-                button: hex(0xe6eef8),
-                radius: 6,
-                border: hex(0xc9d5e5),
-                field_border: hex(0xb3c2d6),
-                well: hex(0xccd9ea),
-                well_rim: hex(0xb7c7dc),
-                ruler_text: hex(0x34445e),
-                section_divider: hex(0xd2dce9),
-                tab_strip: hex(0xdde6f2),
-                measure_bg: Color32::from_rgba_unmultiplied(0x34, 0x44, 0x5e, 230),
+                app_bar: hex(0xe4e4e4),
+                panel: hex(0xf0f0f0),
+                panel_darker: hex(0xe2e2e2),
+                input: hex(0xffffff),
+                input_border: hex(0xb4b4b4),
+                divider: hex(0xd0d0d0),
+                text: hex(0x1e1e1e),
+                text_strong: hex(0x000000),
+                text_dim: hex(0x555555),
+                text_disabled: hex(0x9a9a9a),
+                icon: hex(0x2c2c2c),
+                hover: hex(0xdddddd),
+                tool_active: hex(0xcfcfcf),
+                row_selected: hex(0xc4dbf7),
+                pasteboard: hex(0xd4d4d4),
+                ruler: hex(0xf2f2f2),
+                ruler_tick: hex(0x4a4a4a),
+                tab_inactive: hex(0xdcdcdc),
+                button: hex(0xf0f0f0),
+                border: hex(0xc4c4c4),
+                field_border: hex(0xa8a8a8),
+                well: hex(0xcfcfcf),
+                well_rim: hex(0xbdbdbd),
+                ruler_text: hex(0x1e1e1e),
+                section_divider: hex(0xd0d0d0),
+                tab_strip: hex(0xe2e2e2),
                 ..dark
             },
             Brightness::HighContrast => Tokens {
@@ -378,8 +282,26 @@ pub fn install_fonts(ctx: &egui::Context, lang: &str) -> bool {
     if let Some(system) = &system {
         add_system_fallbacks(&mut defs, system, lang);
     }
+    note_framework_faces(ctx);
     ctx.set_fonts(defs);
     found
+}
+
+/// Tells the framework which faces the interface draws with. Its strong roles (section headings, titles, strong body
+/// text) draw in the `semibold` family only when the stack it installed has one, and its rows take the line height of
+/// the face that leads the proportional family; the app's own definitions, given to egui after this, do not tell it.
+/// So a framework stack of the app's three faces is installed first, and the app's full definitions (its CJK, Arabic
+/// and system fallbacks, under the same family names) replace it before the next pass.
+fn note_framework_faces(ctx: &egui::Context) {
+    use craft_ui_widgets::fonts::{Family, FontRef, I18nScripts, SEMIBOLD, SystemFonts, UiFonts};
+    let scripts = I18nScripts;
+    UiFonts::new(&scripts)
+        .app_face("ui", FontData::from_static(include_bytes!("../../../assets/fonts/SourceSans3-Regular.ttf")), &[FontRef::proportional()])
+        .app_face("ui-semibold", FontData::from_static(include_bytes!("../../../assets/fonts/SourceSans3-Semibold.ttf")), &[FontRef::named(SEMIBOLD)])
+        .app_face("mono", FontData::from_static(include_bytes!("../../../assets/fonts/JetBrainsMono-Regular.ttf")), &[FontRef::monospace()])
+        .family(Family::named(SEMIBOLD).weight(600))
+        .system_fonts(SystemFonts::Off)
+        .install(ctx);
 }
 
 /// Whether [`install_fonts`] would find the installed fonts cataloged.
@@ -392,6 +314,8 @@ pub fn system_fonts_ready() -> bool {
 pub(crate) struct SystemFont {
     /// The ISO 15924 code of the script it is for ("Jpan", "Kore", "Taml"…).
     script: &'static str,
+    /// Also selected for Arabic, even if this family was first found for another script.
+    arabic: bool,
     family: String,
     /// The face as egui takes it, on the UI face's baseline. Shared: installing the fonts again
     /// (another interface language) doesn't copy the file.
@@ -401,7 +325,7 @@ pub(crate) struct SystemFont {
 impl SystemFont {
     pub(crate) fn new(script: &'static str, family: String, bytes: Vec<u8>, index: u32) -> Self {
         let tweak = baseline_tweak(&bytes, index);
-        SystemFont { script, family, data: Arc::new(FontData { index, tweak, ..FontData::from_owned(bytes) }) }
+        SystemFont { script, arabic: script == "Arab", family, data: Arc::new(FontData { index, tweak, ..FontData::from_owned(bytes) }) }
     }
 }
 
@@ -446,6 +370,8 @@ const SYSTEM_UI_FONTS: &[(&str, char, &[&str])] = &[
     ("Khmr", 'ក', &["Khmer Sangam MN", "Leelawadee UI", "Khmer UI", "Noto Sans Khmer", "Khmer OS"]),
     ("Laoo", 'ກ', &["Lao Sangam MN", "Leelawadee UI", "Lao UI", "Noto Sans Lao", "Phetsarath OT"]),
     ("Mymr", 'က', &["Myanmar Sangam MN", "Myanmar Text", "Noto Sans Myanmar", "Padauk"]),
+    // Arabic UI runs need a real face even when the optional craft-fonts input is absent.
+    ("Arab", '\u{0645}', &["Geeza Pro", "Al Bayan", "Segoe UI", "Tahoma", "Noto Sans Arabic", "Noto Naskh Arabic", "DejaVu Sans"]),
     ("Hebr", 'א', &["Arial Hebrew", "Segoe UI", "Noto Sans Hebrew", "DejaVu Sans"]),
     ("Armn", 'Ա', &["Mshtakan", "Segoe UI", "Sylfaen", "Noto Sans Armenian", "DejaVu Sans"]),
     ("Geor", 'ა', &["Segoe UI", "Sylfaen", "Noto Sans Georgian", "DejaVu Sans"]),
@@ -498,7 +424,11 @@ fn installed_ui_fonts(db: &designcraft_fonts::FontDb, craft: &[designcraft_fonts
             .then_some((family, face))
         });
         let Some((family, face)) = found else { continue };
-        if !faces.iter().any(|f| f.family.eq_ignore_ascii_case(family)) {
+        if let Some(existing) = faces.iter_mut().find(|f| f.family.eq_ignore_ascii_case(family)) {
+            // A shared face retains its first script's ordering and its one allocation.
+            // Record Arabic separately so its shaping families can still prefer the face.
+            existing.arabic |= *script == "Arab";
+        } else {
             faces.push(SystemFont::new(script, (*family).to_string(), face.data().to_vec(), face.index()));
         }
     }
@@ -557,9 +487,18 @@ pub(crate) fn add_system_fallbacks(fonts: &mut FontDefinitions, system: &[System
     for (family, stack) in fonts.families.iter_mut() {
         // The Arabic families keep their own order (see `font_definitions`).
         let arabic = matches!(family, FontFamily::Name(n) if n.starts_with("arabic"));
-        let at = if arabic { stack.len() } else { stack.iter().position(|n| n.starts_with("craft-")).unwrap_or(stack.len()) };
+        let mono_fallback = |stack: &[String]| stack.iter().position(|n| n == "mono").filter(|&i| i > 0).unwrap_or(stack.len());
+        let at = if arabic { mono_fallback(stack) } else { stack.iter().position(|n| n.starts_with("craft-")).unwrap_or(mono_fallback(stack)) };
         stack.splice(at..at, preferred.iter().cloned());
-        stack.extend(rest.iter().cloned());
+        let at = mono_fallback(stack);
+        stack.splice(at..at, rest.iter().cloned());
+        if arabic {
+            // Keep Arabic letters and spaces in one face for shaping, as the craft stack does.
+            // Discovery omits scripts supplied by craft-fonts, so their precedence is unchanged.
+            let arabic_faces: Vec<_> = system.iter().filter(|f| f.arabic).map(name).collect();
+            stack.retain(|n| !arabic_faces.contains(n));
+            stack.splice(0..0, arabic_faces);
+        }
     }
 }
 
@@ -633,6 +572,12 @@ pub(crate) fn font_definitions(craft: &'static [designcraft_fonts::CraftFont], l
         let mut seen = std::collections::HashSet::new();
         fonts.families.insert(FontFamily::Name(family.into()), stack.filter(|n| seen.insert(n.clone())).collect());
     }
+    // The bundled mono face supplies shortcut symbols such as ⇥ that the UI face lacks.
+    for stack in fonts.families.values_mut() {
+        if !stack.iter().any(|name| name == "mono") {
+            stack.push("mono".into());
+        }
+    }
     fonts
 }
 
@@ -663,11 +608,19 @@ pub fn apply(ctx: &egui::Context, t: &Tokens) {
     v.selection.stroke = Stroke::new(1.0, t.text_strong);
     v.hyperlink_color = t.accent;
     v.override_text_color = Some(t.text);
-    craft_ui::theme::WidgetPalette { noninteractive: t.panel, inactive: t.button, hovered: t.hover, active: t.tool_active, open: t.hover }.apply_to(
-        &mut v.widgets,
-        r,
-        Stroke::new(1.0, t.text),
-    );
+    // Each widget state's fills, radius and foreground; the borders follow below.
+    for (widget, fill) in [
+        (&mut v.widgets.noninteractive, t.panel),
+        (&mut v.widgets.inactive, t.button),
+        (&mut v.widgets.hovered, t.hover),
+        (&mut v.widgets.active, t.tool_active),
+        (&mut v.widgets.open, t.hover),
+    ] {
+        widget.bg_fill = fill;
+        widget.weak_bg_fill = fill;
+        widget.corner_radius = r;
+        widget.fg_stroke = Stroke::new(1.0, t.text);
+    }
     v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, t.divider);
     v.widgets.inactive.bg_stroke = Stroke::new(1.0, t.field_border);
     v.widgets.hovered.bg_stroke = Stroke::new(1.0, t.field_border);
@@ -676,30 +629,6 @@ pub fn apply(ctx: &egui::Context, t: &Tokens) {
     v.widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
     v.widgets.inactive.bg_fill = t.input;
     v.popup_shadow = egui::epaint::Shadow { offset: [0, 4], blur: 12, spread: 0, color: Color32::from_black_alpha(90) };
-    if t.neu {
-        // Neumorphic Light and Dark: rounded windows and menus, soft shadows tinted with the
-        // palette's blue instead of grey.
-        let shade = if t.dark { Color32::from_black_alpha(150) } else { Color32::from_rgba_unmultiplied(0x46, 0x5a, 0x82, 70) };
-        v.window_corner_radius = CornerRadius::same(10);
-        v.menu_corner_radius = CornerRadius::same(8);
-        v.popup_shadow = egui::epaint::Shadow { offset: [0, 6], blur: 18, spread: 0, color: shade };
-        v.window_shadow = egui::epaint::Shadow { offset: [0, 10], blur: 30, spread: 0, color: shade };
-        v.selection.bg_fill =
-            if t.dark { Color32::from_rgba_unmultiplied(0x5c, 0xa8, 0xff, 0x66) } else { Color32::from_rgba_unmultiplied(0x34, 0x80, 0xe2, 0x55) };
-        v.selection.stroke = Stroke::new(1.0, t.accent_strong);
-        v.hyperlink_color = t.accent;
-    }
-    if t.brand {
-        // Brand: menus, popups and windows are solid black blocks with a strong black shadow.
-        v.window_fill = Color32::BLACK;
-        v.window_stroke = Stroke::new(1.0, hex(0x26283c));
-        v.window_corner_radius = CornerRadius::same(8);
-        v.menu_corner_radius = CornerRadius::same(6);
-        v.popup_shadow = egui::epaint::Shadow { offset: [0, 8], blur: 32, spread: 0, color: Color32::BLACK };
-        v.window_shadow = egui::epaint::Shadow { offset: [0, 10], blur: 36, spread: 2, color: Color32::BLACK };
-        v.selection.bg_fill = Color32::from_rgba_unmultiplied(0x66, 0x7e, 0xea, 0x88);
-        v.hyperlink_color = hex(0xa9b4ff);
-    }
     ctx.set_visuals(v);
     ctx.global_style_mut(|s| {
         s.text_styles = text_styles.clone();
@@ -711,117 +640,39 @@ pub fn apply(ctx: &egui::Context, t: &Tokens) {
     });
 }
 
-/// The colour the Brand backdrop reads as, the document area's colour in the Brand theme.
-pub const BRAND_CANVAS: Color32 = Color32::from_rgb(0x16, 0x18, 0x2C);
-
-/// The Brand theme's canvas backdrop, as the owner's page draws it in CSS: the brand gradient
-/// (#0a0a0f → #1a1a2e → #16213e at 135°), three soft glows (circles at 20% 80%, 80% 20% and 40% 40%,
-/// fading out halfway to the farthest corner), a 30 px grid of 5% white lines, and an inner shadow
-/// (`inset 0 0 35px 10px #00000099`) round the edges.
-pub fn paint_brand_backdrop(painter: &egui::Painter, rect: egui::Rect) {
-    use egui::epaint::{Mesh, Vertex, WHITE_UV};
-    let vertex = |pos: egui::Pos2, color: Color32| Vertex { pos, uv: WHITE_UV, color };
-    let quad = |m: &mut Mesh, corners: [(egui::Pos2, Color32); 4]| {
-        let base = m.vertices.len() as u32;
-        m.vertices.extend(corners.iter().map(|(p, c)| vertex(*p, *c)));
-        m.indices.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
-    };
-    // The gradient: at 135° the top-left corner is the first stop, the bottom-right the last, and
-    // the other two corners sit on the middle stop.
-    let (a, mid, b) = (Color32::from_rgb(0x0A, 0x0A, 0x0F), Color32::from_rgb(0x1A, 0x1A, 0x2E), Color32::from_rgb(0x16, 0x21, 0x3E));
-    let mut m = Mesh::default();
-    quad(&mut m, [(rect.left_top(), a), (rect.right_top(), mid), (rect.right_bottom(), b), (rect.left_bottom(), mid)]);
-    painter.add(egui::Shape::mesh(m));
-    // The glows: a fan from the centre colour out to transparent at half the farthest-corner distance.
-    for (fx, fy, rgb, alpha) in [(0.2_f32, 0.8_f32, (120, 119, 198), 0.30_f32), (0.8, 0.2, (255, 119, 198), 0.30), (0.4, 0.4, (120, 219, 255), 0.20)]
-    {
-        let c = rect.min + egui::vec2(rect.width() * fx, rect.height() * fy);
-        let far = egui::vec2(rect.width() * fx.max(1.0 - fx), rect.height() * fy.max(1.0 - fy)).length();
-        let reach = far * 0.5;
-        let inner = Color32::from_rgba_unmultiplied(rgb.0, rgb.1, rgb.2, (alpha * 255.0) as u8);
-        let mut g = Mesh::default();
-        g.vertices.push(vertex(c, inner));
-        const STEPS: u32 = 64;
-        for i in 0..=STEPS {
-            let angle = std::f32::consts::TAU * i as f32 / STEPS as f32;
-            g.vertices.push(vertex(c + egui::vec2(angle.cos(), angle.sin()) * reach, Color32::TRANSPARENT));
-        }
-        for i in 1..=STEPS {
-            g.indices.extend([0, i, i + 1]);
-        }
-        painter.add(egui::Shape::mesh(g));
-    }
-    // The grid: lines 30 points apart from the top-left corner.
-    let line = Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 13));
-    let mut x = rect.left() + 0.5;
-    while x < rect.right() {
-        painter.vline(x, rect.y_range(), line);
-        x += 30.0;
-    }
-    let mut y = rect.top() + 0.5;
-    while y < rect.bottom() {
-        painter.hline(rect.x_range(), y, line);
-        y += 30.0;
-    }
-    // The inner shadow: solid for the 10 px spread, then fading over the 35 px blur.
-    let dark = |a: f32| Color32::from_rgba_unmultiplied(0, 0, 0, (a * 153.0) as u8);
-    let mut sh = Mesh::default();
-    for (from, to, a0, a1) in [(0.0_f32, 10.0_f32, 1.0_f32, 0.75_f32), (10.0, 45.0, 0.75, 0.0)] {
-        let (r, i0, i1) = (rect, from, to);
-        // top, bottom, left, right bands
-        quad(
-            &mut sh,
-            [
-                (egui::pos2(r.left(), r.top() + i0), dark(a0)),
-                (egui::pos2(r.right(), r.top() + i0), dark(a0)),
-                (egui::pos2(r.right(), r.top() + i1), dark(a1)),
-                (egui::pos2(r.left(), r.top() + i1), dark(a1)),
-            ],
-        );
-        quad(
-            &mut sh,
-            [
-                (egui::pos2(r.left(), r.bottom() - i1), dark(a1)),
-                (egui::pos2(r.right(), r.bottom() - i1), dark(a1)),
-                (egui::pos2(r.right(), r.bottom() - i0), dark(a0)),
-                (egui::pos2(r.left(), r.bottom() - i0), dark(a0)),
-            ],
-        );
-        quad(
-            &mut sh,
-            [
-                (egui::pos2(r.left() + i0, r.top()), dark(a0)),
-                (egui::pos2(r.left() + i1, r.top()), dark(a1)),
-                (egui::pos2(r.left() + i1, r.bottom()), dark(a1)),
-                (egui::pos2(r.left() + i0, r.bottom()), dark(a0)),
-            ],
-        );
-        quad(
-            &mut sh,
-            [
-                (egui::pos2(r.right() - i1, r.top()), dark(a1)),
-                (egui::pos2(r.right() - i0, r.top()), dark(a0)),
-                (egui::pos2(r.right() - i0, r.bottom()), dark(a0)),
-                (egui::pos2(r.right() - i1, r.bottom()), dark(a1)),
-            ],
-        );
-    }
-    painter.add(egui::Shape::mesh(sh));
-}
-
-/// The area round the pages: the brand backdrop in the Brand theme (`fill` is [`BRAND_CANVAS`]), else `fill`.
-pub fn paint_canvas_fill(painter: &egui::Painter, rect: egui::Rect, fill: Color32) {
-    if fill == BRAND_CANVAS {
-        paint_brand_backdrop(painter, rect);
-    } else {
-        painter.rect_filled(rect, 0.0, fill);
-    }
-}
-
 impl Tokens {
     /// Tokens stored by [`apply`].
     pub fn get(ctx: &egui::Context) -> Tokens {
         ctx.data(|d| d.get_temp::<Tokens>(egui::Id::NULL)).unwrap_or_else(|| Tokens::for_brightness(Brightness::Dark))
+    }
+}
+
+#[cfg(test)]
+mod widget_visual_tests {
+    use super::{Brightness, Tokens, apply};
+    use egui::{Color32, CornerRadius, Stroke};
+
+    /// The theme gives each of egui's widget states its token fill, the token radius and the text foreground, then
+    /// its own borders, with the outline-only inactive button and input fill on top.
+    #[test]
+    fn each_widget_state_takes_its_token_fill_radius_and_foreground() {
+        for brightness in [Brightness::Dark, Brightness::Light] {
+            let t = Tokens::for_brightness(brightness);
+            let ctx = egui::Context::default();
+            apply(&ctx, &t);
+            let w = ctx.global_style().visuals.widgets.clone();
+            assert_eq!((w.noninteractive.bg_fill, w.noninteractive.weak_bg_fill), (t.panel, t.panel));
+            assert_eq!((w.hovered.bg_fill, w.hovered.weak_bg_fill), (t.hover, t.hover));
+            assert_eq!((w.active.bg_fill, w.active.weak_bg_fill), (t.tool_active, t.tool_active));
+            assert_eq!((w.open.bg_fill, w.open.weak_bg_fill), (t.hover, t.hover));
+            assert_eq!((w.inactive.bg_fill, w.inactive.weak_bg_fill), (t.input, Color32::TRANSPARENT));
+            for state in [&w.noninteractive, &w.inactive, &w.hovered, &w.active, &w.open] {
+                assert_eq!(state.corner_radius, CornerRadius::same(t.radius));
+                assert_eq!(state.fg_stroke, Stroke::new(1.0, t.text));
+            }
+            assert_eq!(w.noninteractive.bg_stroke, Stroke::new(1.0, t.divider));
+            assert_eq!(w.active.bg_stroke, Stroke::new(1.0, t.field_border));
+        }
     }
 }
 
@@ -837,6 +688,48 @@ mod japanese_font_tests {
         let mut output = ctx.run_ui(egui::RawInput::default(), |_| {});
         output.textures_delta.clear();
         ctx
+    }
+
+    #[test]
+    fn keyboard_shortcut_symbols_are_available_without_extra_fonts() {
+        let defs = super::font_definitions(&[], "ja");
+        assert_eq!(defs.families[&egui::FontFamily::Proportional][0], "ui");
+        assert_eq!(defs.families[&egui::FontFamily::Name("semibold".into())][0], "ui-semibold");
+        let ctx = ctx_with(&[]);
+        ctx.fonts_mut(|fonts| {
+            for family in families() {
+                let font = egui::FontId::new(13.0, family);
+                for ch in "⌃⌥⇧⌘⇥".chars() {
+                    assert!(fonts.has_glyph(&font, ch), "missing {ch} in {font:?}");
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn installed_script_fonts_precede_the_mono_fallback_without_craft_fonts() {
+        let face = |family: &str, script| {
+            super::SystemFont::new(script, family.into(), designcraft_fonts::testing::font_with(family, &['日', '｝']).unwrap(), 0)
+        };
+        let system = [face("DC Ja", "Jpan"), face("DC Hans", "Hans"), face("DC Arabic", "Arab"), face("DC Tamil", "Taml")];
+        for (lang, preferred, other) in [("ja", "system-DC Ja", "system-DC Hans"), ("zh", "system-DC Hans", "system-DC Ja")] {
+            let mut defs = super::font_definitions(&[], lang);
+            super::add_system_fallbacks(&mut defs, &system, lang);
+            for family in [
+                egui::FontFamily::Proportional,
+                egui::FontFamily::Name("semibold".into()),
+                egui::FontFamily::Name("arabic".into()),
+                egui::FontFamily::Name("arabic-semibold".into()),
+            ] {
+                let stack = &defs.families[&family];
+                let at = |name: &str| stack.iter().position(|n| n == name).unwrap();
+                assert!(at(preferred) < at(other), "{lang} {family:?}: {stack:?}");
+                for name in [preferred, other, "system-DC Arabic", "system-DC Tamil"] {
+                    assert!(at(name) < at("mono"), "{lang} {family:?}: {name} follows mono: {stack:?}");
+                }
+            }
+            assert_eq!(defs.families[&egui::FontFamily::Monospace][0], "mono");
+        }
     }
 
     /// A newly supplied script must remain usable without any matching installed system font.
@@ -890,7 +783,10 @@ mod japanese_font_tests {
         let mut defs = super::font_definitions(&[], "ja");
         super::add_system_fallbacks(&mut defs, &system, "ja");
         for family in families() {
-            assert_eq!(defs.families[&family].last().map(String::as_str), Some("system-DC UI Japanese"), "{family:?}");
+            let stack = &defs.families[&family];
+            let system_at = stack.iter().position(|n| n == "system-DC UI Japanese").unwrap();
+            let mono_at = stack.iter().position(|n| n == "mono").unwrap();
+            assert!(if family == egui::FontFamily::Monospace { mono_at < system_at } else { system_at < mono_at }, "{family:?}: {stack:?}");
         }
         let ctx = egui::Context::default();
         ctx.set_fonts(defs);
@@ -957,7 +853,9 @@ mod japanese_font_tests {
         for (lang, first) in [("ja", "DC Ja"), ("zh", "DC Hans"), ("zh-hant", "DC Hant"), ("ko", "DC Ko"), ("", "DC Ja")] {
             let mut defs = super::font_definitions(&[], lang);
             // Stand-in for a built-in CJK face (craft-fonts may be absent in this build).
-            defs.families.entry(egui::FontFamily::Proportional).or_default().push("craft-Stand-in".into());
+            let stack = defs.families.entry(egui::FontFamily::Proportional).or_default();
+            let at = stack.iter().position(|name| name == "mono").unwrap_or(stack.len());
+            stack.insert(at, "craft-Stand-in".into());
             super::add_system_fallbacks(&mut defs, &system, lang);
             let stack = &defs.families[&egui::FontFamily::Proportional];
             let at = |n: &str| stack.iter().position(|x| x == n).unwrap();
@@ -997,7 +895,9 @@ mod japanese_font_tests {
         assert_eq!(picked, [("Jpan", "Noto Sans CJK JP"), ("Taml", "Nirmala UI"), ("Thai", "Noto Sans Thai")]);
 
         let mut defs = super::font_definitions(&[], "ja");
-        defs.families.entry(egui::FontFamily::Proportional).or_default().push("craft-Stand-in".into());
+        let stack = defs.families.entry(egui::FontFamily::Proportional).or_default();
+        let at = stack.iter().position(|name| name == "mono").unwrap_or(stack.len());
+        stack.insert(at, "craft-Stand-in".into());
         super::add_system_fallbacks(&mut defs, &system, "ja");
         let stack = &defs.families[&egui::FontFamily::Proportional];
         let at = |n: &str| stack.iter().position(|x| x == n).unwrap();
@@ -1014,6 +914,87 @@ mod japanese_font_tests {
                 assert!(fonts.has_glyph(&font, ch), "missing {ch}");
             }
         });
+    }
+
+    /// Discover Arabic from a controlled font directory, reject a named face without its
+    /// glyphs, and keep letters and spaces together in the Arabic-specific families.
+    #[test]
+    fn installed_arabic_fonts_cover_every_ui_family_without_craft_fonts() {
+        let dir = std::env::temp_dir().join(format!("dc-ui-arabic-fonts-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let chars = [' ', '\u{0627}', '\u{062e}', '\u{0645}'];
+        for (i, (family, glyphs)) in [("Geeza Pro", &['a'][..]), ("Noto Sans Arabic", &chars[..])].iter().enumerate() {
+            std::fs::write(dir.join(format!("font{i}.ttf")), designcraft_fonts::testing::font_with(family, glyphs).unwrap()).unwrap();
+        }
+        let db = designcraft_fonts::FontDb::with_font_dirs(vec![dir.clone()]);
+        let system = super::installed_ui_fonts(&db, &[]);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(system.len(), 1);
+        assert_eq!((system[0].script, system[0].family.as_str()), ("Arab", "Noto Sans Arabic"));
+        for lang in ["ar", "en"] {
+            let mut defs = super::font_definitions(&[], lang);
+            super::add_system_fallbacks(&mut defs, &system, lang);
+            for family in ["arabic", "arabic-semibold"] {
+                assert_eq!(defs.families[&egui::FontFamily::Name(family.into())][0], "system-Noto Sans Arabic");
+            }
+            assert_eq!(defs.families[&egui::FontFamily::Proportional][0], "ui");
+            assert_eq!(defs.families[&egui::FontFamily::Name("semibold".into())][0], "ui-semibold");
+            let ctx = egui::Context::default();
+            ctx.set_fonts(defs);
+            let mut output = ctx.run_ui(egui::RawInput::default(), |_| {});
+            output.textures_delta.clear();
+            ctx.fonts_mut(|fonts| {
+                for family in
+                    families().into_iter().chain([egui::FontFamily::Name("arabic".into()), egui::FontFamily::Name("arabic-semibold".into())])
+                {
+                    let font = egui::FontId::new(13.0, family);
+                    for ch in chars {
+                        assert!(fonts.has_glyph(&font, ch), "missing {ch} in {font:?}");
+                    }
+                    let galley = fonts.layout_no_wrap("\u{0627}\u{062e} \u{0645}".into(), font, egui::Color32::WHITE);
+                    assert!(galley.size().x > 0.0);
+                }
+            });
+        }
+    }
+
+    /// One family can serve an earlier script and Arabic: its bytes stay shared, but Arabic
+    /// still needs that face before Latin spaces in its dedicated shaping families.
+    #[test]
+    fn shared_system_face_keeps_arabic_shaping_priority() {
+        let dir = std::env::temp_dir().join(format!("dc-ui-shared-arabic-fonts-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let bytes = designcraft_fonts::testing::font_with("Tahoma", &[' ', '\u{0e01}', '\u{0645}']).unwrap();
+        std::fs::write(dir.join("shared.ttf"), bytes).unwrap();
+        let db = designcraft_fonts::FontDb::with_font_dirs(vec![dir.clone()]);
+        let system = super::installed_ui_fonts(&db, &[]);
+        let craft = Box::leak(
+            vec![designcraft_fonts::CraftFont {
+                family: "Craft Arabic",
+                style: "Regular",
+                scripts: &["Arab"],
+                bytes: Box::leak(designcraft_fonts::testing::font_with("Craft Arabic", &[' ', '\u{0645}']).unwrap().into_boxed_slice()),
+            }]
+            .into_boxed_slice(),
+        );
+        let with_craft = super::installed_ui_fonts(&db, craft);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(system.len(), 1, "one font allocation for both scripts");
+        assert_eq!(system[0].script, "Thai", "the earlier script keeps its ordering");
+        let mut defs = super::font_definitions(&[], "ar");
+        super::add_system_fallbacks(&mut defs, &system, "ar");
+        for family in ["arabic", "arabic-semibold"] {
+            let stack = &defs.families[&egui::FontFamily::Name(family.into())];
+            assert_eq!(stack[0], "system-Tahoma");
+            assert_eq!(stack.iter().filter(|n| *n == "system-Tahoma").count(), 1);
+        }
+        assert!(std::sync::Arc::ptr_eq(&defs.font_data["system-Tahoma"], &system[0].data));
+        assert_eq!(defs.families[&egui::FontFamily::Proportional][0], "ui");
+        let mut defs = super::font_definitions(craft, "ar");
+        super::add_system_fallbacks(&mut defs, &with_craft, "ar");
+        for family in ["arabic", "arabic-semibold"] {
+            assert_eq!(defs.families[&egui::FontFamily::Name(family.into())][0], "craft-Craft Arabic-Regular");
+        }
     }
 
     #[test]

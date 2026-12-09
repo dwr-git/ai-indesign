@@ -120,10 +120,10 @@ pub fn liquid_rule_in(s: &str) -> designcraft_doc::LiquidRule {
 }
 
 pub fn escape_id(s: &str) -> String {
-    s.replace('%', "%25").replace(':', "%3a")
+    craft_idml::value::escape_id(s)
 }
 pub fn unescape_id(s: &str) -> String {
-    s.replace("%3a", ":").replace("%3A", ":").replace("%25", "%")
+    craft_idml::value::unescape_id(s)
 }
 
 /// An `AppliedFont` value → font family. InDesign can write the family with its `$ID/` prefix
@@ -147,38 +147,15 @@ pub const OBJECT_BUILTINS: &[(&str, &str)] =
 /// Our style name → IDML `Name` (groups: `A/B` → `A:B`; a literal `:` or `\` is escaped as `\:`
 /// or `\\`, so it is not read back as a group separator).
 pub fn style_name_out(builtins: &[(&str, &str)], name: &str) -> String {
-    builtins
-        .iter()
-        .find(|(o, _)| *o == name)
-        .map(|(_, i)| i.to_string())
-        .unwrap_or_else(|| name.replace('\\', "\\\\").replace(':', "\\:").replace('/', ":"))
+    craft_idml::value::style_name_out(builtins, name)
 }
 /// IDML `Name` → our style name.
 pub fn style_name_in(builtins: &[(&str, &str)], name: &str) -> String {
-    if let Some((o, _)) = builtins.iter().find(|(_, i)| *i == name) {
-        return o.to_string();
-    }
-    let name = name.strip_prefix("$ID/").unwrap_or(name);
-    let mut out = String::with_capacity(name.len());
-    let mut chars = name.chars();
-    while let Some(c) = chars.next() {
-        match c {
-            '\\' => match chars.clone().next() {
-                Some(next @ ('\\' | ':')) => {
-                    out.push(next);
-                    chars.next();
-                }
-                _ => out.push('\\'),
-            },
-            ':' => out.push('/'),
-            _ => out.push(c),
-        }
-    }
-    out
+    craft_idml::value::style_name_in(builtins, name)
 }
 /// `ParagraphStyle/…` Self id for one of our names.
 pub fn style_self(kind: &str, builtins: &[(&str, &str)], name: &str) -> String {
-    format!("{kind}/{}", escape_id(&style_name_out(builtins, name)))
+    craft_idml::value::style_self(kind, builtins, name)
 }
 
 pub fn align_out(a: Align) -> &'static str {
@@ -788,8 +765,8 @@ pub fn nested_until_out(u: &designcraft_doc::NestedUntil) -> (&'static str, Stri
         N::Digits => e("Digits"),
         N::Tab => e("Tabs"),
         N::ForcedLineBreak => e("ForcedLineBreak"),
-        N::EmSpace => e("EmSpaces"),
-        N::EnSpace => e("EnSpaces"),
+        N::EmSpace => e("EmSpace"),
+        N::EnSpace => e("EnSpace"),
         N::Dropcap => e("Dropcap"),
         N::Chars(c) => ("string", c.clone()),
     }
@@ -807,8 +784,9 @@ pub fn nested_until_in(ty: &str, v: &str) -> designcraft_doc::NestedUntil {
         "Digits" => N::Digits,
         "Tabs" => N::Tab,
         "ForcedLineBreak" => N::ForcedLineBreak,
-        "EmSpaces" => N::EmSpace,
-        "EnSpaces" => N::EnSpace,
+        // InDesign writes the singular; the plural is what DesignCraft wrote before.
+        "EmSpace" | "EmSpaces" => N::EmSpace,
+        "EnSpace" | "EnSpaces" => N::EnSpace,
         "Dropcap" => N::Dropcap,
         _ => N::Words,
     }

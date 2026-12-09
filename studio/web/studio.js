@@ -40,6 +40,17 @@
   const MM = 72 / 25.4;      // пунктов в миллиметре
   const mm = (pt) => (typeof pt === 'number' ? Math.round((pt / MM) * 10) / 10 : pt);
 
+  // Редактор открывает ссылки через window.open. Кнопка «Все приложения» в его шапке ведёт на адрес-метку
+  // (studio/build/prepare.py) — по нему уходим на главную; наружу, в интернет, программа не ходит.
+  const HOME_MARK = 'https://studio.invalid/home';
+  const nativeOpen = window.open.bind(window);
+  window.open = function (url, ...rest) {
+    const u = String(url || '');
+    if (u.startsWith(HOME_MARK)) { location.href = (window.STUDIO_CONFIG && window.STUDIO_CONFIG.homeUrl) || '../'; return null; }
+    if (/^(https?:)?\/\//i.test(u) && !u.startsWith(location.origin)) return null;
+    return nativeOpen(url, ...rest);
+  };
+
   // ------------------------------------------------------------------ мост к редактору
   const VC = () => window.aiindesign;
   const PC = {
@@ -1347,7 +1358,13 @@
       }
     }
     function start() {
-      VC().takesSaves = true;
+      // (studio/bridge/studio_bridge.rs спрашивает window.STUDIO_SAVES; экспорт в PDF, IDML, картинки скачивается.)
+      window.STUDIO_SAVES = (path, bytes) => {
+        if (!(bytes instanceof Uint8Array)) return false;
+        const name = String(path || '').split(/[\\/]/).pop();
+        window.dispatchEvent(new CustomEvent('aiindesign:save', { detail: { name, path: String(path), saveAs: false, bytes: bytes.slice() } }));
+        return true;
+      };
       window.addEventListener('aiindesign:save', (e) => onSave(e.detail || {}));
       window.addEventListener('aiindesign:dirty', (e) => { dirty = !!(e.detail && e.detail.dirty); if (!$('files').hidden) updateFoot(); });
       $('filesBtn').onclick = () => show(true);
@@ -1830,7 +1847,8 @@
   async function setTheme(themeId) {
     applyPanelTheme(themeId);
     store.set('theme', themeId);
-    if (PC.ready()) await PC.exec('window.brightness', { brightness: themeId }).catch(() => {});
+    // Фирменная: панель и рамка страницы в цветах Dewiar, сам редактор — тёмный.
+    if (PC.ready()) await PC.exec('window.brightness', { brightness: themeId === 'brand' ? 'dark' : themeId }).catch(() => {});
   }
   // Тема, которая сейчас в редакторе, как бы её ни выбрали (Окно › Яркость интерфейса, список в панели).
   async function watchTheme() {
@@ -1842,7 +1860,8 @@
           // Brand, Light, Dark; средние яркости InDesign панель показывает светлой или тёмной.
           if (typeof id === 'string') {
             const b = id.toLowerCase();
-            applyPanelTheme(b === 'brand' ? 'brand' : (b.includes('dark') || b === 'highcontrast' ? 'dark' : 'light'));
+            const dark = b.includes('dark') || b === 'highcontrast';
+            applyPanelTheme(dark && store.get('theme', 'brand') === 'brand' ? 'brand' : (dark ? 'dark' : 'light'));
           }
           // Заголовок вкладки браузера — имя публикации (окно браузера редактор сам не переименует).
           const docs = (ui && Array.isArray(ui.documents)) ? ui.documents : [];
@@ -1852,6 +1871,8 @@
           if (docs.length) { try { doc = await PC.call('document.inspect'); } catch { /* начальный экран */ } }
           const t = doc ? doc.title : (cur && cur.title);
           const dirty = doc ? doc.dirty : (cur && cur.dirty);
+          // Для автосохранения «Моих файлов»: есть ли несохранённые изменения.
+          window.dispatchEvent(new CustomEvent('aiindesign:dirty', { detail: { dirty: !!dirty } }));
           document.title = t ? `${t}${dirty ? ' •' : ''} — AI Вёрстка` : 'AI Вёрстка';
         } catch { /* не важно */ }
       }
@@ -1933,7 +1954,7 @@
     Files.start();
     // Тема, выбранная в этом браузере раньше (редактор каждый раз начинает с фирменной).
     const saved = store.get('theme', 'brand');
-    if (saved !== 'brand') setTheme(saved);
+    setTheme(saved);
     // Шрифты — до того, как пользователь откроет публикацию (открытые потом перекомпонуются).
     const fonts = Fonts.start();
     await sleep(300);

@@ -11,6 +11,37 @@ pub type DownloadFn = Box<dyn FnMut(&str, &[u8]) -> Result<(), String>>;
 
 pub type ClipboardFn = Box<dyn FnMut() -> Option<String>>;
 
+/// An image on the system clipboard.
+pub enum ClipboardImage {
+    /// A bitmap (a screenshot, an image copied in a browser): unpremultiplied RGBA, rows top to
+    /// bottom.
+    Pixels { width: u32, height: u32, rgba: Vec<u8> },
+    /// An image file copied in a file manager: its name and contents.
+    File { name: String, bytes: Vec<u8> },
+}
+
+impl ClipboardImage {
+    /// An image egui delivered with Ctrl/Cmd+V (`Event::PasteImage`). The pixels of an image
+    /// past the paste limit are not copied, and pasting it is refused by its size.
+    pub fn from_color_image(image: &egui::ColorImage) -> Self {
+        let [w, h] = image.size.map(|n| u32::try_from(n).unwrap_or(u32::MAX));
+        let rgba = if designcraft_engine::cmd::check_pasted_size(w, h).is_ok() {
+            image.pixels.iter().flat_map(|c| c.to_srgba_unmultiplied()).collect()
+        } else {
+            Vec::new()
+        };
+        ClipboardImage::Pixels { width: w, height: h, rgba }
+    }
+}
+
+/// The system clipboard's image, for Paste chosen from a menu. It returns within a short bound
+/// even when the application that owns the clipboard is slow to answer (`None` then).
+pub type ClipboardImageFn = Box<dyn FnMut() -> Option<ClipboardImage>>;
+
+/// A number the system raises with every copy to the clipboard (the macOS pasteboard's change
+/// count), read without waiting for the clipboard's owner.
+pub type ClipboardChangeFn = Box<dyn FnMut() -> Option<i64>>;
+
 /// Keeps the window's frame as the app needs it; called once per frame, before it is laid out.
 pub type WindowFrameFn = Box<dyn FnMut()>;
 
@@ -18,14 +49,6 @@ pub type WindowFrameFn = Box<dyn FnMut()>;
 /// display, before the UI scale: the app divides them by egui's zoom factor to compare them with
 /// the window's `inner_rect`. `None` when the system doesn't say.
 pub type PointerFn = Box<dyn Fn() -> Option<egui::Pos2>>;
-
-/// Web (AI Вёрстка): hand a Save or Save As to the page, which keeps the file in the user's
-/// publications on the server, instead of downloading it: (file name, the document's path, the
-/// bytes, Save As). `Ok(true)` when the page took it; `Ok(false)` downloads as usual.
-pub type SaveToPageFn = Box<dyn Fn(&str, Option<&str>, &[u8], bool) -> Result<bool, String>>;
-
-/// Web (AI Вёрстка): open the page's AI menu at this point of the window (egui points).
-pub type AiAssistFn = Box<dyn Fn(f32, f32)>;
 
 /// Files delivered asynchronously with their original operation and document identity.
 pub type Inbox = std::sync::Arc<std::sync::Mutex<Vec<ImportedFile>>>;
@@ -48,6 +71,13 @@ pub struct Services {
     /// The system clipboard's text, for Paste chosen from a menu (egui only delivers it with the
     /// paste keys, which a native menu bar takes first).
     pub clipboard_text: Option<ClipboardFn>,
+    /// The system clipboard's image (a bitmap, else the first image file of a copied file list),
+    /// for Paste chosen from a menu when the clipboard holds no text or only an image's address.
+    pub clipboard_image: Option<ClipboardImageFn>,
+    /// The clipboard's change count, so Paste can tell an image copied after an object Copy from
+    /// one that was there before it. Needed where Copy leaves the system clipboard alone (a
+    /// native menu bar); `None` elsewhere.
+    pub clipboard_change: Option<ClipboardChangeFn>,
     /// Keeps the undecorated window borderless, so the content and the pointer stay aligned
     /// (Windows custom title bar, #1295). `None` when the window is decorated or the platform
     /// needs no fixing.
@@ -55,14 +85,11 @@ pub struct Services {
     /// The pointer's place on the screen, asked when a file is dropped: a file dragged in from
     /// another application brings no pointer events with it (winit reports none during a drag on
     /// macOS), so without it a drop can't tell which frame it landed on. `None`: a drop without
-    /// pointer events lands in the middle of the view.
+    /// pointer events fills no frame. A single image dropped on the main window loads the place
+    /// cursor instead; other graphics use the middle of the view (`canvas::drop_point`).
     pub pointer: Option<PointerFn>,
-    /// Web (AI Вёрстка): Save and Save As go to the page (see [`SaveToPageFn`]).
-    pub save_to_page: Option<SaveToPageFn>,
-    /// Web (AI Вёрстка): leave the editor for the site it lives on (`STUDIO_CONFIG.homeUrl`). The
-    /// application bar shows a house at its right end when set.
-    pub go_home: Option<Box<dyn Fn()>>,
-    /// Web (AI Вёрстка): the AI chip by a text selection and the text context menu's "AI
-    /// Assistant…" open the page's AI menu here (see [`AiAssistFn`]).
-    pub ai_assist: Option<AiAssistFn>,
+    /// Documents the person opens (File › Open, Open Recent, a drop, the operating system) are
+    /// read on a worker thread while the UI keeps running, with "Opening …" in the status line.
+    /// Off: they open within the command, as scripts' opens always do.
+    pub open_in_background: bool,
 }

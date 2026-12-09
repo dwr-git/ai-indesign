@@ -1,6 +1,7 @@
 //! The browser shell: web `Services`, drag-and-drop, and the eframe web runner.
 
 use super::browser_policy::{has_query_flag, mime_for};
+use super::prefs_store::{self, PrefsSync};
 use crate::graphics::{GraphicsState, RecoveryDocument, recovery_documents};
 use designcraft_engine::Session;
 use designcraft_ui_egui::{DesignApp, ImportRequest, ImportedFile, Inbox, Services};
@@ -28,17 +29,13 @@ const IMAGE_EXTS: &[&str] = &[
     "idml",
     "designcraft",
 ];
-mod bridge;
-
+/// Graphics a relink reads (the image and vector formats placing accepts).
+const GRAPHIC_EXTS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "tif", "tiff", "bmp", "psd", "svg", "pdf", "ai"];
 const CANVAS_ID: &str = "designcraft_canvas";
 const LOADING_ID: &str = "designcraft_loading";
 
 pub fn start() {
     eframe::WebLogger::init(log::LevelFilter::Info).ok();
-    // The page's assistant panel and server files (`window.aiindesign`).
-    if let Err(e) = bridge::install() {
-        log::error!("couldn't install window.aiindesign: {e:?}");
-    }
     wasm_bindgen_futures::spawn_local(async {
         let Some(document) = web_sys::window().and_then(|w| w.document()) else {
             log::error!("no document");
@@ -47,13 +44,13 @@ pub fn start() {
         if let Err(e) = create_error_panel(&document) {
             log::error!("couldn't create graphics error panel: {e:?}");
             if let Some(el) = document.get_element_by_id(LOADING_ID) {
-                el.set_text_content(Some("AI Вёрстка не запустился. Обновите страницу."));
+                el.set_text_content(Some("DesignCraft couldn't start. Reload this page to try again."));
             }
             return;
         }
         let graphics = GraphicsState::default();
         let Some(canvas) = document.get_element_by_id(CANVAS_ID).and_then(|e| e.dyn_into::<web_sys::HtmlCanvasElement>().ok()) else {
-            graphics_failed(&graphics, "AI Вёрстка не запустился", "Обновите страницу.", &format!("Missing canvas {CANVAS_ID}."));
+            graphics_failed(&graphics, "DesignCraft failed to start", "Reload this page to try again.", &format!("Missing canvas {CANVAS_ID}."));
             return;
         };
         let mut options = eframe::WebOptions::default();
@@ -78,26 +75,21 @@ pub fn start() {
                         });
                     }
                     let inbox: Inbox = Inbox::default();
-                    let (requests, control) = std::sync::mpsc::channel();
-                    bridge::connect(requests, inbox.clone(), cc.egui_ctx.clone());
-                    let mut session = Session::new();
-                    // AI Вёрстка: A4 pages measured in millimetres, as Russian publications are.
-                    session.prefs.default_page = Some("A4".into());
-                    session.prefs.default_units.horizontal_units = designcraft_geom::Unit::Millimeters;
-                    session.prefs.default_units.vertical_units = designcraft_geom::Unit::Millimeters;
-                    session.prefs.untitled_name = Some("Без названия".into());
-                    let mut app = DesignApp::new(session, services(inbox.clone(), cc.egui_ctx.clone())).with_control(control);
-                    // The Russian interface and the Brand theme (the other themes stay in Window ›
-                    // Interface Brightness and the panel's theme menu).
-                    let _ = app.run("app.language", serde_json::json!({"lang": "ru"}));
-                    app.ui.brightness = designcraft_ui_egui::theme::Brightness::Brand;
+                    let mut app = DesignApp::new(Session::new(), services(inbox.clone(), cc.egui_ctx.clone()));
+                    // The preferences saved by an earlier visit (as the desktop app reads prefs.json).
+                    let stored = local_storage().and_then(|s| s.get_item(prefs_store::KEY).ok().flatten());
+                    if let Some(prefs) = prefs_store::decode(stored.as_deref()) {
+                        app.session.prefs = prefs;
+                    }
+                    let prefs_sync = PrefsSync::new(stored);
+
+                    // The craft UI framework's runtime, before the context's first pass (it refuses to install inside
+                    // one): the whole interface is the framework's, in the browser as on the desktop.
+                    app.install_framework(&cc.egui_ctx);
                     if has_query_flag(&query(), "sample") {
                         let _ = app.run("file.newSample", serde_json::json!({}));
-                    } else {
-                        // A blank A4 page to start on, as a new document opens in AI-Word.
-                        let _ = app.run("file.new", serde_json::json!({}));
                     }
-                    Ok(Box::new(WebShell { app, inbox, graphics: creator_graphics }))
+                    Ok(Box::new(WebShell { app, inbox, read_errors: Default::default(), graphics: creator_graphics, prefs_sync }))
                 }),
             )
             .await;
@@ -121,8 +113,8 @@ pub fn start() {
             Err(e) => {
                 graphics_failed(
                     &graphics,
-                    "AI Вёрстка не запустился",
-                    "Обновите страницу. Нужен браузер с WebGPU или WebGL2: свежий Chrome, Edge, Firefox или Safari.",
+                    "DesignCraft failed to start",
+                    "Reload this page to try again. A browser with WebGPU or WebGL2 is required.",
                     &format!("{e:?}"),
                 );
                 if let Some(shell) = runner.app_mut::<WebShell>()
@@ -143,8 +135,8 @@ const ERROR_ACTIONS_ID: &str = "designcraft_graphics_actions";
 const ERROR_STATUS_ID: &str = "designcraft_graphics_status";
 const ERROR_DOCUMENTS_ID: &str = "designcraft_graphics_documents";
 const GRAPHICS_LOST_EVENT: &str = "designcraftgraphicslost";
-const GRAPHICS_TITLE: &str = "Связь с видеокартой потеряна";
-const GRAPHICS_MESSAGE: &str = "Редактирование остановлено. Сохраните копию каждого открытого документа, затем обновите страницу и откройте копии. При обновлении несохраненные изменения пропадут.";
+const GRAPHICS_TITLE: &str = "Graphics connection lost";
+const GRAPHICS_MESSAGE: &str = "Editing has stopped. Save a copy of each open document, then reload this page and reopen the copies. Reloading discards changes you have not downloaded.";
 
 fn create_error_panel(document: &web_sys::Document) -> Result<(), wasm_bindgen::JsValue> {
     let panel: web_sys::HtmlElement = document.create_element("div")?.dyn_into()?;
@@ -259,7 +251,7 @@ fn recovery_button(document: &web_sys::Document) -> Result<web_sys::HtmlElement,
 
 fn add_reload_control(document: &web_sys::Document, actions: &web_sys::HtmlElement) -> Result<(), wasm_bindgen::JsValue> {
     let reload = recovery_button(document)?;
-    reload.set_text_content(Some("Обновить страницу"));
+    reload.set_text_content(Some("Reload"));
     add_dom_event_listener(&reload, "click", move |event| {
         event.stop_propagation();
         if let Some(window) = web_sys::window()
@@ -321,7 +313,7 @@ fn prepare_document_recovery(runner: &eframe::WebRunner, session: &Session) -> R
 fn recovery_controls_failed(error: &wasm_bindgen::JsValue) {
     log::error!("couldn't prepare recovery downloads: {error:?}");
     if let Some(status) = web_sys::window().and_then(|w| w.document()).and_then(|doc| doc.get_element_by_id(ERROR_STATUS_ID)) {
-        status.set_text_content(Some("Не удалось подготовить копии документов. Не закрывайте страницу, чтобы не потерять изменения."));
+        status.set_text_content(Some("Couldn't prepare document downloads. Keep this page open to preserve unsaved documents."));
     }
 }
 
@@ -336,12 +328,12 @@ fn add_document_recovery_controls(snapshots: Vec<RecoveryDocument>) -> Result<bo
     documents.style().set_css_text("display:flex;flex-direction:column;gap:8px;max-width:100%;");
     for snapshot in snapshots {
         let button = recovery_button(&document)?;
-        button.set_text_content(Some(&format!("Сохранить копию: {}", snapshot.title())));
+        button.set_text_content(Some(&format!("Save a Copy: {}", snapshot.title())));
         add_dom_event_listener(&button, "click", move |event| {
             event.stop_propagation();
             let result = snapshot.save_copy().and_then(|(name, bytes)| {
                 download(&name, &bytes)?;
-                Ok(format!("Скачивание {name} запрошено. Проверьте загрузки браузера перед обновлением страницы."))
+                Ok(format!("Requested download of {name}. Check your browser downloads before reloading."))
             });
             let text = result.unwrap_or_else(|e| e);
             if let Some(status) = web_sys::window().and_then(|w| w.document()).and_then(|doc| doc.get_element_by_id(ERROR_STATUS_ID)) {
@@ -356,6 +348,11 @@ fn add_document_recovery_controls(snapshots: Vec<RecoveryDocument>) -> Result<bo
     Ok(true)
 }
 
+/// The page's local storage; `None` where the browser refuses it (some private modes).
+fn local_storage() -> Option<web_sys::Storage> {
+    web_sys::window()?.local_storage().ok().flatten()
+}
+
 fn query() -> String {
     web_sys::window().and_then(|w| w.location().search().ok()).unwrap_or_default()
 }
@@ -365,16 +362,48 @@ fn query() -> String {
 struct WebShell {
     app: DesignApp,
     inbox: Inbox,
+    /// Why a dropped file couldn't be read, for the status bar (the read finishes outside a frame).
+    read_errors: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
     graphics: GraphicsState,
+    /// Writes the preferences to local storage when they change.
+    prefs_sync: PrefsSync,
 }
 
 impl eframe::App for WebShell {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let graphics = self.graphics.clone();
+        let errors = std::mem::take(&mut *self.read_errors.lock().unwrap_or_else(|e| e.into_inner()));
+        if let Some(error) = errors.into_iter().last() {
+            self.app.status(error);
+        }
         let _ = graphics.run_if_healthy(|| self.app.logic(ctx));
-        bridge::poll_replies();
-        if let Some(d) = self.app.session.active().map(|d| d.is_dirty()) {
-            bridge::dirty(d);
+        // Changed preferences go to local storage, so they survive a reload.
+        let now = ctx.input(|i| i.time);
+        if let Some(wait) = self.prefs_sync.wait(now) {
+            // Not due yet: a frame then checks, even if nothing else happens until then.
+            if let Ok(d) = std::time::Duration::try_from_secs_f64(wait) {
+                ctx.request_repaint_after(d);
+            }
+        } else if self.prefs_sync.due(now)
+            && let Some(json) = self.prefs_sync.changed(&self.app.session.prefs)
+        {
+            // Counted as stored only once written; otherwise it's tried again at the next check.
+            let written = match local_storage() {
+                Some(storage) => match storage.set_item(prefs_store::KEY, &json) {
+                    Ok(()) => true,
+                    Err(e) => {
+                        log::warn!("couldn't keep the preferences in local storage: {e:?}");
+                        false
+                    }
+                },
+                None => false,
+            };
+            if written {
+                self.prefs_sync.stored(json);
+            } else if let Some(d) = self.prefs_sync.wait(now).and_then(|w| std::time::Duration::try_from_secs_f64(w).ok()) {
+                // Still pending: a frame at the next check retries, even if the app is idle.
+                ctx.request_repaint_after(d);
+            }
         }
     }
 
@@ -382,18 +411,34 @@ impl eframe::App for WebShell {
         let _ = self.graphics.run_if_healthy(|| {
             // Dropped files belong to this host iteration's raw input, not to stale logic input:
             // read them here once, before the batch is saved as pending for a hidden pass.
-            for f in std::mem::take(&mut raw.dropped_files) {
+            // Files dropped together arrive together, in their order, so several images load the
+            // place cursor as one batch.
+            let dropped = std::mem::take(&mut raw.dropped_files);
+            if !dropped.is_empty() {
                 let request = self.app.import_request("drop");
                 let inbox = self.inbox.clone();
+                let read_errors = self.read_errors.clone();
                 let ctx = ctx.clone();
                 wasm_bindgen_futures::spawn_local(async move {
-                    let name = f.path().file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "dropped".into());
-                    match f.bytes_async().await {
-                        Ok(bytes) => {
-                            inbox.lock().unwrap_or_else(|e| e.into_inner()).push(ImportedFile { request, name, bytes });
+                    let files = crate::browser_policy::read_batch(dropped, |f| {
+                        let request = request.clone();
+                        async move {
+                            let name = f.path().file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "dropped".into());
+                            let bytes = f.bytes_async().await.map_err(|e| format!("couldn't read dropped file {name}: {e}"))?;
+                            Ok::<_, String>(ImportedFile { request, name, bytes })
+                        }
+                    })
+                    .await;
+                    match files {
+                        Ok(files) => {
+                            inbox.lock().unwrap_or_else(|e| e.into_inner()).extend(files);
                             ctx.request_repaint();
                         }
-                        Err(e) => log::error!("couldn't read dropped file {name}: {e}"),
+                        Err(error) => {
+                            log::error!("{error}");
+                            read_errors.lock().unwrap_or_else(|e| e.into_inner()).push(error);
+                            ctx.request_repaint();
+                        }
                     }
                 });
             }
@@ -421,37 +466,123 @@ fn services(inbox: Inbox, ctx: egui::Context) -> Services {
                 rfd::AsyncFileDialog::new().add_filter("Swatch Exchange (ASE)", &["ase"])
             } else if request.purpose == "shortcuts" {
                 rfd::AsyncFileDialog::new().add_filter("Shortcut set (JSON, InDesign text)", &["json", "txt"])
+            } else if request.purpose.starts_with("relink") {
+                rfd::AsyncFileDialog::new().add_filter("Graphics", GRAPHIC_EXTS)
             } else if request.purpose == "place" {
                 rfd::AsyncFileDialog::new().add_filter("Graphics", IMAGE_EXTS)
             } else {
-                rfd::AsyncFileDialog::new().add_filter("AI Вёрстка, IDML or InDesign", DOC_EXTS)
+                rfd::AsyncFileDialog::new().add_filter("DesignCraft, IDML or InDesign", DOC_EXTS)
             };
+            // Relink to Folder: the browser's folder picker hands over every graphic in the
+            // chosen folder; they arrive together, to relink in one step.
+            if request.purpose == "relinkFiles" {
+                wasm_bindgen_futures::spawn_local(async move {
+                    let files: Vec<ImportedFile> = pick_folder_files(&request.wanted)
+                        .await
+                        .into_iter()
+                        .map(|(name, bytes)| ImportedFile { request: request.clone(), name, bytes })
+                        .collect();
+                    if !files.is_empty() {
+                        inbox.lock().unwrap_or_else(|e| e.into_inner()).extend(files);
+                        ctx.request_repaint();
+                    }
+                });
+                return;
+            }
             wasm_bindgen_futures::spawn_local(async move {
-                let Some(file) = dialog.pick_file().await else {
-                    return;
+                // Place takes several files, loaded into the place cursor in the order chosen.
+                let handles = if request.purpose == "place" {
+                    dialog.pick_files().await.unwrap_or_default()
+                } else {
+                    dialog.pick_file().await.into_iter().collect()
                 };
-                let bytes = file.read().await;
-                inbox.lock().unwrap_or_else(|e| e.into_inner()).push(ImportedFile { request, name: file.file_name(), bytes });
+                let mut files = Vec::with_capacity(handles.len());
+                for file in handles {
+                    let bytes = file.read().await;
+                    files.push(ImportedFile { request: request.clone(), name: file.file_name(), bytes });
+                }
+                inbox.lock().unwrap_or_else(|e| e.into_inner()).extend(files);
                 ctx.request_repaint();
             });
         })),
         write: Some(Box::new(|name: &str, bytes: &[u8]| download(name, bytes))),
         download: Some(Box::new(|name: &str, bytes: &[u8]| download(name, bytes))),
         inbox: Some(inbox),
-        // AI Вёрстка: Save and Save As go to the user's publications on the server while the
-        // page listens; the house at the right of the application bar goes back to the site; the
-        // AI chip and the context menu's AI Assistant… open the page's AI menu.
-        save_to_page: Some(Box::new(bridge::save_to_page)),
-        go_home: Some(Box::new(go_home)),
-        ai_assist: Some(Box::new(bridge::ai_menu)),
         ..Default::default()
     }
+}
+
+/// The most files a chosen folder hands over for relinking, and the most bytes in all.
+const MAX_FOLDER_FILES: usize = 2000;
+// The bytes are copied a few times on the way (base64 for the command, then decoded), so the
+// cap keeps the peak well inside the browser's memory for a tab.
+const MAX_FOLDER_BYTES: f64 = 256.0 * 1024.0 * 1024.0;
+
+/// The graphics named in `wanted` (lower-case file names; empty: every graphic) in a folder the
+/// user chooses with the browser's folder picker (an `<input type=file webkitdirectory>`, which
+/// every current browser supports), each named by its path in the folder. Only those files are
+/// read, up to [`MAX_FOLDER_FILES`] and [`MAX_FOLDER_BYTES`]; empty when the picker is cancelled
+/// or can't be shown.
+async fn pick_folder_files(wanted: &[String]) -> Vec<(String, Vec<u8>)> {
+    let Some(document) = web_sys::window().and_then(|w| w.document()) else { return Vec::new() };
+    let Some(input) = document.create_element("input").ok().and_then(|e| e.dyn_into::<web_sys::HtmlInputElement>().ok()) else {
+        return Vec::new();
+    };
+    input.set_type("file");
+    input.set_multiple(true);
+    if input.set_attribute("webkitdirectory", "").is_err() {
+        return Vec::new();
+    }
+    // Settles when files are chosen or the picker is cancelled. The listener is this call's and
+    // goes when the picker settles, not kept for the page's life. (A browser that fires neither
+    // event leaves this call waiting; current browsers fire `cancel`.)
+    let mut resolve = None;
+    let chosen = js_sys::Promise::new(&mut |r, _reject| resolve = Some(r));
+    let Some(resolve) = resolve else { return Vec::new() };
+    let done = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(move || {
+        let _ = resolve.call0(&wasm_bindgen::JsValue::UNDEFINED);
+    });
+    for event in ["change", "cancel"] {
+        let _ = input.add_event_listener_with_callback(event, done.as_ref().unchecked_ref());
+    }
+    input.click();
+    let _ = wasm_bindgen_futures::JsFuture::from(chosen).await;
+    for event in ["change", "cancel"] {
+        let _ = input.remove_event_listener_with_callback(event, done.as_ref().unchecked_ref());
+    }
+    drop(done);
+    let Some(list) = input.files() else { return Vec::new() };
+    let mut out = Vec::new();
+    let mut bytes = 0.0;
+    for i in 0..list.length() {
+        let Some(file) = list.get(i) else { continue };
+        let name = file.name();
+        let graphic = name.rsplit_once('.').is_some_and(|(_, ext)| GRAPHIC_EXTS.iter().any(|e| e.eq_ignore_ascii_case(ext)));
+        if !graphic || !(wanted.is_empty() || wanted.contains(&name.to_lowercase())) {
+            continue;
+        }
+        if out.len() >= MAX_FOLDER_FILES || bytes + file.size() > MAX_FOLDER_BYTES {
+            log::warn!("Relink to Folder: more graphics than can be read at once; the rest are left");
+            break;
+        }
+        bytes += file.size();
+        // Its path within the chosen folder tells same-named files in different folders apart.
+        let path = js_sys::Reflect::get(&file, &wasm_bindgen::JsValue::from_str("webkitRelativePath"))
+            .ok()
+            .and_then(|v| v.as_string())
+            .filter(|p| !p.is_empty())
+            .unwrap_or(name);
+        if let Ok(buf) = wasm_bindgen_futures::JsFuture::from(file.array_buffer()).await {
+            out.push((path, js_sys::Uint8Array::new(&buf).to_vec()));
+        }
+    }
+    out
 }
 
 /// Trigger a browser download of `bytes` named after the last component of `path`.
 fn download(path: &str, bytes: &[u8]) -> Result<(), String> {
     let js = |e: wasm_bindgen::JsValue| format!("{e:?}");
-    let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "publication".into());
+    let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "designcraft".into());
     let window = web_sys::window().ok_or("no window")?;
     let document = window.document().ok_or("no document")?;
     let parts = js_sys::Array::of1(&js_sys::Uint8Array::from(bytes));
@@ -476,20 +607,4 @@ fn download(path: &str, bytes: &[u8]) -> Result<(), String> {
         log::warn!("could not schedule revoking the download URL: {}", js(e));
     }
     Ok(())
-}
-
-/// Leave the editor for the site it lives on: `window.STUDIO_CONFIG.homeUrl` (studio/config.js,
-/// made absolute by the panel), one level up without it.
-fn go_home() {
-    let Some(window) = web_sys::window() else { return };
-    let url = js_sys::Reflect::get(&window, &"STUDIO_CONFIG".into())
-        .ok()
-        .filter(|c| c.is_object())
-        .and_then(|c| js_sys::Reflect::get(&c, &"homeUrl".into()).ok())
-        .and_then(|u| u.as_string())
-        .filter(|u| !u.trim().is_empty())
-        .unwrap_or_else(|| "../".to_string());
-    if let Err(e) = window.location().set_href(&url) {
-        log::error!("couldn't go to {url}: {e:?}");
-    }
 }
