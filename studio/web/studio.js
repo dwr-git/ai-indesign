@@ -1416,7 +1416,34 @@
       if (loaded) await PC.exec('font.reload').catch(() => {});
       return loaded;
     }
-    return { start, faces: () => loaded };
+    // Шрифты, установленные на компьютере пользователя (Chrome и Edge, адрес https://; браузер спросит разрешение).
+    // Берутся только гарнитуры, которых не хватает открытой публикации: шрифты остаются в этой вкладке и на
+    // сервер не отправляются.
+    async function fromComputer() {
+      if (typeof window.queryLocalFonts !== 'function') {
+        throw new Error('Этот браузер не даёт сайту шрифты компьютера. Откройте программу в Chrome или Edge по адресу https://, либо положите шрифты на сервер (папка шрифтов организации).');
+      }
+      const list = await PC.exec('font.list', {});
+      const missing = new Set((Array.isArray(list) ? list : []).filter((f) => f && f.missing && f.family).map((f) => String(f.family).toLowerCase()));
+      if (!missing.size) return { missing: 0, added: 0, families: [] };
+      let fonts;
+      try { fonts = await window.queryLocalFonts(); }
+      catch { throw new Error('Браузер не разрешил доступ к шрифтам. Разрешите его в значке слева от адреса страницы и повторите.'); }
+      const before = loaded;
+      const got = new Set();
+      for (const f of fonts) {
+        if (!missing.has(String(f.family).toLowerCase())) continue;
+        try {
+          const blob = await f.blob();
+          const res = await VC().addFont(f.postscriptName || f.fullName || f.family, new Uint8Array(await blob.arrayBuffer()));
+          if (res && res.faces) { loaded += res.faces; got.add(f.family); }
+          else got.add(f.family);
+        } catch (e) { console.warn('AI Вёрстка: шрифт ' + f.fullName, e); }
+      }
+      if (got.size) await PC.exec('font.reload').catch(() => {});
+      return { missing: missing.size, added: loaded - before, families: [...got], notFound: [...missing].filter((m) => ![...got].some((g) => g.toLowerCase() === m)) };
+    }
+    return { start, fromComputer, faces: () => loaded };
   })();
 
   // ------------------------------------------------------------------ быстрые задачи и новые публикации
@@ -1434,6 +1461,15 @@
       ['Поля 20 мм', 'На всех страницах', async () => { await needDoc(); await PC.exec('layout.marginsAndColumns', { margins: Math.round(20 * MM * 100) / 100 }); }],
       ['Две колонки', 'Промежуток 5 мм, на всех страницах', async () => { await needDoc(); await PC.exec('layout.marginsAndColumns', { columns: 2, gutter: Math.round(5 * MM * 100) / 100 }); }],
       ['Три колонки', 'Промежуток 5 мм, на всех страницах', async () => { await needDoc(); await PC.exec('layout.marginsAndColumns', { columns: 3, gutter: Math.round(5 * MM * 100) / 100 }); }],
+    ]],
+    ['Шрифты', [
+      ['Шрифты с этого компьютера', 'Недостающие в публикации — из установленных (Chrome, Edge)', async () => {
+        await needDoc();
+        const r = await Fonts.fromComputer();
+        if (!r.missing) { toast('В публикации нет недостающих шрифтов.'); return; }
+        if (!r.families.length) { toast('На этом компьютере нет нужных шрифтов: ' + r.notFound.join(', '), true); return; }
+        toast('Подключено: ' + r.families.join(', ') + (r.notFound && r.notFound.length ? '. Не найдено: ' + r.notFound.join(', ') : ''));
+      }],
     ]],
     ['Рамки', [
       ['Текстовая рамка', 'По полям текущей страницы', async () => { const n = await page(); const r = await addTextFrame({ page: n, text: 'Текст' }); if (r.id != null) await PC.exec('selection.set', { ids: [r.id] }).catch(() => {}); }],
