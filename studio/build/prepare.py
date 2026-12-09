@@ -66,6 +66,10 @@ edit(W + 'web.rs',
      'write: Some(Box::new(|name: &str, bytes: &[u8]| download(name, bytes))),',
      'write: Some(Box::new(|name: &str, bytes: &[u8]| if crate::studio_bridge::takes(name, bytes) { Ok(()) } else { download(name, bytes) })),',
      'сохранения — странице')
+edit(W + 'web.rs',
+     'download: Some(Box::new(|name: &str, bytes: &[u8]| download(name, bytes))),',
+     'download: Some(Box::new(|name: &str, bytes: &[u8]| if crate::studio_bridge::takes(name, bytes) { Ok(()) } else { download(name, bytes) })),',
+     'сохранения из меню — странице')
 # 3. Русский интерфейс с первого кадра (?lang в адресе оставляет выбор из настроек).
 edit(W + 'web.rs',
      'app.install_framework(&cc.egui_ctx);\n',
@@ -88,6 +92,10 @@ edit(U + 'chrome/start_screen.rs', 'crate::about::discord_framework(ui, tr("Join
 
 # 5. Значок программы — наш.
 edit(U + 'lib.rs', '../../../assets/app-icon/hicolor/128x128/apps/ai.storyteller.designcraft.png', '../../../studio/web/apple-touch-icon.png', 'значок программы')
+
+# 5a. Название программы в заголовке окна и сообщениях (id, имена файлов и ключи настроек не трогаем).
+edit(U + 'channel.rs', 'Self::Stable => "DesignCraft",', f'Self::Stable => "{NAME}",', 'название в заголовке')
+edit(U + 'framework_host.rs', 'AppInfo { id: "designcraft", name: "DesignCraft",', f'AppInfo {{ id: "designcraft", name: "{NAME}",', 'название для окон')
 
 # 6. Русский перевод: название программы и наши строки, которых в исходном переводе нет.
 ROW = re.compile(r'^\s*\("((?:[^"\\]|\\.)*)",\s*"((?:[^"\\]|\\.)*)"\),\s*$')

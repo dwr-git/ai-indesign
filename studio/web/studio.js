@@ -1360,8 +1360,9 @@
     function start() {
       // (studio/bridge/studio_bridge.rs спрашивает window.STUDIO_SAVES; экспорт в PDF, IDML, картинки скачивается.)
       window.STUDIO_SAVES = (path, bytes) => {
-        if (!(bytes instanceof Uint8Array)) return false;
         const name = String(path || '').split(/[\\/]/).pop();
+        // Публикация (свой формат и IDML) — в «Мои файлы»; PDF, картинки и прочий экспорт — на компьютер.
+        if (!(bytes instanceof Uint8Array) || !/\.(designcraft|idml)$/i.test(name)) return false;
         window.dispatchEvent(new CustomEvent('aiindesign:save', { detail: { name, path: String(path), saveAs: false, bytes: bytes.slice() } }));
         return true;
       };
