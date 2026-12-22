@@ -46,7 +46,7 @@ jobs:
           git clone -q https://github.com/storytold/craft-fonts "$RUNNER_TEMP/craft-fonts"
           git -C "$RUNNER_TEMP/craft-fonts" checkout -q "$(cat studio/FONTS_REV)"
           python3 studio/build/fonts.py "$RUNNER_TEMP/craft-fonts" "$RUNNER_TEMP/web-fonts"
-          for d in ptsans ptserif roboto open-sans montserrat; do
+          for d in ptsans ptserif roboto open-sans montserrat merriweather playfair-display oswald rubik comfortaa caveat lobster; do
             for f in "$RUNNER_TEMP/web-fonts/fonts/$d"/*.ttf; do cp "$f" "$RUNNER_TEMP/fonts/"; done
             cp "$RUNNER_TEMP/web-fonts/fonts/$d/OFL.txt" "$RUNNER_TEMP/fonts/LICENSE-$d.txt"
           done

@@ -146,7 +146,7 @@ fn open(name: String, bytes: JsValue) -> Result<(), JsValue> {
     LINK.with(|l| {
         let link = l.borrow();
         let link = link.as_ref().ok_or_else(|| error("AI Вёрстка is not running yet"))?;
-        let request = ImportRequest { purpose: "open".into(), target: None, wanted: Vec::new() };
+        let request = ImportRequest { purpose: "open".into(), ..Default::default() };
         link.inbox.lock().unwrap_or_else(|e| e.into_inner()).push(ImportedFile { request, name, bytes });
         link.ctx.request_repaint();
         Ok(())
