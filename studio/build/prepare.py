@@ -117,6 +117,33 @@ edit('crates/doc/src/build.rs', '            title: "Untitled-1".into(),\n      
 edit('crates/doc/src/build.rs', '            margins: Margins::uniform(36.0),\n            bleed: [0.0; 4],\n            slug: [0.0; 4],\n            units: Unit::Picas,', '            margins: Margins::uniform(12.7 * MM),\n            bleed: [0.0; 4],\n            slug: [0.0; 4],\n            units: Unit::Millimeters,', 'новый документ — миллиметры')
 edit('crates/engine/src/lib.rs', '            horizontal_units: designcraft_geom::Unit::Picas,\n            vertical_units: designcraft_geom::Unit::Picas,', '            horizontal_units: designcraft_geom::Unit::Millimeters,\n            vertical_units: designcraft_geom::Unit::Millimeters,', 'единицы по умолчанию — миллиметры')
 edit('crates/engine/src/lib.rs', 'format!("Untitled-{}", self.untitled.saturating_add(1))', 'format!("Без имени-{}", self.untitled.saturating_add(1))', 'имя нового документа')
+
+# Имена, значок, единицы по-русски; в списке шрифтов двойники стоят под привычными именами («Arial — Liberation Sans»).
+edit('crates/engine/src/cmd/file/new.rs', 'unwrap_or_else(|| format!("Untitled-{}", s.untitled))', 'unwrap_or_else(|| format!("Без имени-{}", s.untitled))', 'имя нового документа из окна')
+edit('crates/engine/src/cmd/history.rs', 'inner.title = format!("Untitled-{}", s.untitled);', 'inner.title = format!("Без имени-{}", s.untitled);', 'имя документа из журнала')
+edit('crates/doc/src/build.rs', 'name: "Layer 1".into(),', 'name: "Слой 1".into(),', 'первый слой — «Слой 1»')
+edit('crates/engine/src/cmd/layout/registry.rs', 'format!("Layer {}", n + 1)', 'format!("Слой {}", n + 1)', 'новые слои — «Слой N»')
+edit('crates/ui-egui/src/chrome/app_bar.rs', 'include_bytes!("../../../../assets/app-icon/hicolor/128x128/apps/ai.storyteller.designcraft.png")', 'include_bytes!("../../../../studio/web/apple-touch-icon.png")', 'значок в шапке')
+edit('crates/geom/src/units.rs', '            Unit::Millimeters => " mm",\n            Unit::Centimeters => " cm",\n', '            Unit::Millimeters => " мм",\n            Unit::Centimeters => " см",\n', 'единицы: мм и см')
+edit('crates/geom/src/units.rs', '        "mm" | "millimeter" |', '        "mm" | "мм" | "millimeter" |', 'единицы: ввод «мм»')
+edit('crates/geom/src/units.rs', '        "cm" | "centimeter" |', '        "cm" | "см" | "centimeter" |', 'единицы: ввод «см»')
+edit('crates/fonts/src/group.rs', '''            Some(n) if !english => n,
+            _ => &self.family,
+        }
+    }
+''', '''            Some(n) if !english => n,
+            // Studio: the open fonts with the widths of the usual ones are listed under the usual names.
+            _ => match self.family.as_str() {
+                "Liberation Sans" => "Arial — Liberation Sans",
+                "Liberation Serif" => "Times New Roman — Liberation Serif",
+                "Liberation Mono" => "Courier New — Liberation Mono",
+                "Carlito" => "Calibri — Carlito",
+                own => own,
+            },
+        }
+    }
+''', 'шрифты: привычные имена')
+edit('crates/fonts/src/group.rs', 'query.is_empty() || self.family.to_lowercase().contains(query) ||', 'query.is_empty() || self.family.to_lowercase().contains(query) || self.label(true).to_lowercase().contains(query) ||', 'шрифты: поиск по привычному имени')
 edit(U + 'chrome/app_bar.rs', 'format!("DesignCraft — {}", crate::rtl::isolate(&d.title()))', 'format!("{}", crate::rtl::isolate(&d.title()))', 'в шапке — имя документа')
 edit(U + 'chrome/app_bar.rs', 'None => ("DesignCraft".to_string(), false),', f'None => ("{NAME}".to_string(), false),', 'название в шапке')
 # Кнопка «Все приложения» — плитка вместо «собеседника» чужого сообщества.
