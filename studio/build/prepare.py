@@ -82,7 +82,7 @@ edit(W + 'web.rs',
 # 4. Наружу программа не ссылается; кнопка в шапке — «Все приложения».
 for const, old in [('DISCORD', 'https://discord.gg/artcraft'), ('WEBSITE', 'https://getartcraft.com'), ('APP_PAGE', 'https://getartcraft.com/apps/designcraft'),
                    ('GITHUB', 'https://github.com/storytold/designcraft'), ('ISSUES', 'https://github.com/storytold/designcraft/issues')]:
-    edit('crates/engine/src/links.rs', f'pub const {const}: &str = "{old}";', f'pub const {const}: &str = "{HOME_MARK}";', f'ссылка {const}')
+    edit('crates/engine/src/links.rs', f'pub const {const}: &str = "{old}";', f'pub const {const}: &str = "{"https://studio.invalid/bug" if const == "ISSUES" else HOME_MARK}";', f'ссылка {const}')
 edit(U + 'chrome/app_bar.rs', 'crate::about::discord_framework(ui, "Discord".to_owned(), "app_bar_discord")',
      'crate::about::discord_framework(ui, "Все приложения".to_owned(), "app_bar_discord")', 'кнопка «Все приложения» в шапке')
 edit(U + 'chrome/start_screen.rs', '[("DesignCraft page", "help.appPage"), ("GitHub", "help.github"), ("getartcraft.com", "help.website")]',
