@@ -42,6 +42,14 @@ jobs:
           cp /usr/share/doc/fonts-liberation/copyright "$RUNNER_TEMP/fonts/LICENSE-Liberation.txt"
           cp /usr/share/doc/fonts-crosextra-carlito/copyright "$RUNNER_TEMP/fonts/LICENSE-Carlito.txt"
           cp /usr/share/doc/fonts-crosextra-caladea/copyright "$RUNNER_TEMP/fonts/LICENSE-Caladea.txt"
+          # Ещё — популярные шрифты с кириллицей (SIL OFL): они грузятся при запуске, поэтому немного.
+          git clone -q https://github.com/storytold/craft-fonts "$RUNNER_TEMP/craft-fonts"
+          git -C "$RUNNER_TEMP/craft-fonts" checkout -q "$(cat studio/FONTS_REV)"
+          python3 studio/build/fonts.py "$RUNNER_TEMP/craft-fonts" "$RUNNER_TEMP/web-fonts"
+          for d in ptsans ptserif roboto open-sans montserrat; do
+            for f in "$RUNNER_TEMP/web-fonts/fonts/$d"/*.ttf; do cp "$f" "$RUNNER_TEMP/fonts/"; done
+            cp "$RUNNER_TEMP/web-fonts/fonts/$d/OFL.txt" "$RUNNER_TEMP/fonts/LICENSE-$d.txt"
+          done
           ls -la "$RUNNER_TEMP/fonts"
           test "$(ls "$RUNNER_TEMP"/fonts/*.ttf | wc -l)" -ge 12
 

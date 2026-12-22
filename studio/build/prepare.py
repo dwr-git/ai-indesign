@@ -83,12 +83,56 @@ edit(W + 'web.rs',
 for const, old in [('DISCORD', 'https://discord.gg/artcraft'), ('WEBSITE', 'https://getartcraft.com'), ('APP_PAGE', 'https://getartcraft.com/apps/designcraft'),
                    ('GITHUB', 'https://github.com/storytold/designcraft'), ('ISSUES', 'https://github.com/storytold/designcraft/issues')]:
     edit('crates/engine/src/links.rs', f'pub const {const}: &str = "{old}";', f'pub const {const}: &str = "{"https://studio.invalid/bug" if const == "ISSUES" else HOME_MARK}";', f'ссылка {const}')
-edit(U + 'chrome/app_bar.rs', 'crate::about::discord_framework(ui, "Discord".to_owned(), "app_bar_discord")',
-     'crate::about::discord_framework(ui, "Все приложения".to_owned(), "app_bar_discord")', 'кнопка «Все приложения» в шапке')
-edit(U + 'chrome/start_screen.rs', '[("DesignCraft page", "help.appPage"), ("GitHub", "help.github"), ("getartcraft.com", "help.website")]',
-     '[("Все приложения", "help.discord"); 0]', 'стартовый экран без внешних ссылок')
-edit(U + 'chrome/start_screen.rs', 'crate::about::discord_framework(ui, tr("Join our Discord"), "start_discord")',
-     'crate::about::discord_framework(ui, "Все приложения".to_owned(), "start_discord")', '«Все приложения» на стартовом экране')
+# Стартовый экран: без блока о чужом сообществе и его логотипа — сразу недавние файлы и размеры.
+_p = ROOT / U / 'chrome/start_screen.rs'
+_s = _p.read_text(encoding='utf-8')
+_a = _s.find('                GroupBox::new(tr("Join the ArtCraft community"), None)')
+_b = _s.find('                if !rows.is_empty() {', _a)
+if _a < 0:
+    done.append('= стартовый экран без блока сообщества')
+elif _b < 0:
+    stop(U + 'chrome/start_screen.rs', 'блок сообщества', 'не нашёл конца')
+else:
+    _s = _s[:_a] + _s[_b:]
+    for _u in ('    use craft_ui_panels::sections::GroupBox;\n',):
+        _s = _s.replace(_u, '')
+    _s = _s.replace('use craft_ui_widgets::buttons::{Button, Link};', 'use craft_ui_widgets::buttons::Button;').replace('use craft_ui_widgets::display::{Picture, PictureSize, Shade, Text};', 'use craft_ui_widgets::display::{Shade, Text};').replace('    use craft_ui_widgets::list::{ThumbAspect, ThumbSize};\n', '')
+    _p.write_text(_s, encoding='utf-8')
+    done.append('+ стартовый экран без блока сообщества')
+# Размеры: сначала А4 и другие привычные, всё в миллиметрах; новый документ — А4. (Исходный проект начинает с Letter в пиках.)
+_p = ROOT / 'crates/doc/src/build.rs'
+_s = _p.read_text(encoding='utf-8')
+_a = _s.find('pub const PRESETS: &[Preset] = &[\n')
+_b = _s.find('    Preset { name: "Web 1920 × 1080"', _a)
+if _a < 0 or _b < 0:
+    stop('crates/doc/src/build.rs', 'размеры страниц', 'не нашёл PRESETS')
+_mm = [('A4', 210, 297), ('A5', 148, 210), ('A3', 297, 420), ('A6', 105, 148), ('Визитка', 90, 50), ('Еврофлаер', 99, 210), ('Квадрат', 210, 210), ('B5', 176, 250), ('A2', 420, 594), ('A1', 594, 841), ('A0', 841, 1189)]
+_rows = ''.join(f'    Preset {{ name: "{n}", intent: Intent::Print, width: {w}.0 * MM, height: {h}.0 * MM, units: Unit::Millimeters }},\n' for n, w, h in _mm)
+_rows += ''.join(f'    Preset {{ name: "{n}", intent: Intent::Print, width: {w}, height: {h}, units: Unit::Millimeters }},\n' for n, w, h in
+                 [('Letter', '612.0', '792.0'), ('Legal', '612.0', '1008.0'), ('Tabloid', '792.0', '1224.0')])
+_s = _s[:_a] + 'pub const PRESETS: &[Preset] = &[\n' + _rows + _s[_b:]
+_p.write_text(_s, encoding='utf-8')
+done.append('+ размеры страниц: А4 первым, миллиметры')
+edit('crates/doc/src/build.rs', '            title: "Untitled-1".into(),\n            intent: Intent::Print,\n            width: 612.0,\n            height: 792.0,', '            title: "Без имени-1".into(),\n            intent: Intent::Print,\n            width: 210.0 * MM,\n            height: 297.0 * MM,', 'новый документ — А4')
+edit('crates/doc/src/build.rs', '            margins: Margins::uniform(36.0),\n            bleed: [0.0; 4],\n            slug: [0.0; 4],\n            units: Unit::Picas,', '            margins: Margins::uniform(12.7 * MM),\n            bleed: [0.0; 4],\n            slug: [0.0; 4],\n            units: Unit::Millimeters,', 'новый документ — миллиметры')
+edit('crates/engine/src/lib.rs', '            horizontal_units: designcraft_geom::Unit::Picas,\n            vertical_units: designcraft_geom::Unit::Picas,', '            horizontal_units: designcraft_geom::Unit::Millimeters,\n            vertical_units: designcraft_geom::Unit::Millimeters,', 'единицы по умолчанию — миллиметры')
+edit('crates/engine/src/lib.rs', 'format!("Untitled-{}", self.untitled.saturating_add(1))', 'format!("Без имени-{}", self.untitled.saturating_add(1))', 'имя нового документа')
+edit(U + 'chrome/app_bar.rs', 'format!("DesignCraft — {}", crate::rtl::isolate(&d.title()))', 'format!("{}", crate::rtl::isolate(&d.title()))', 'в шапке — имя документа')
+edit(U + 'chrome/app_bar.rs', 'None => ("DesignCraft".to_string(), false),', f'None => ("{NAME}".to_string(), false),', 'название в шапке')
+# Кнопка «Все приложения» — плитка вместо «собеседника» чужого сообщества.
+_p = ROOT / U / 'about.rs'
+_s = _p.read_text(encoding='utf-8')
+_a = _s.find('pub fn paint_chat_icon(')
+_b = _s.find('\n}\n', _a)
+if _a < 0 or _b < 0:
+    stop(U + 'about.rs', 'значок «Все приложения»', 'не нашёл paint_chat_icon')
+_p.write_text(_s[:_a] + """pub fn paint_chat_icon(p: &egui::Painter, c: egui::Pos2, s: f32, color: Color32) {
+    for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+        p.rect_filled(Rect::from_center_size(c + vec2(x, y) * (s * 0.24), vec2(s, s) * 0.38), s * 0.09, color);
+    }
+}
+""".rstrip('\n') + _s[_b + 2:], encoding='utf-8')
+done.append('+ значок «Все приложения»')
 
 # 5. Значок программы — наш.
 edit(U + 'lib.rs', '../../../assets/app-icon/hicolor/128x128/apps/ai.storyteller.designcraft.png', '../../../studio/web/apple-touch-icon.png', 'значок программы')
