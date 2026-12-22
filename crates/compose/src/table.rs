@@ -1,9 +1,10 @@
 //! Table layout: a table anchored in a story is laid out at its anchor paragraph.
 //!
-//! Column widths are kept (a table wider than the text column runs past it); each cell's story is composed into its
-//! cell (insets applied) with the regular composer; a row is as tall as its tallest single-row
-//! cell (or its fixed height); rows that don't fit continue in the next column / frame, repeating
-//! header (and footer) rows. Rows tied together by row spans never split.
+//! Columns keep their widths, and a table wider than the text column overflows it on the far
+//! side, as in InDesign; each cell's story is composed into its cell (insets applied) with the
+//! regular composer; a row is as tall as its tallest single-row cell (or its fixed height); rows
+//! that don't fit continue in the next column / frame, repeating header (and footer) rows. Rows
+//! tied together by row spans never split.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -210,8 +211,47 @@ fn letter_depth(l: &crate::Line, g: &crate::PlacedGlyph, style: Option<&crate::R
     bottom + stroke - l.baseline
 }
 
-/// Compose a cell story at width `w` (content space, top-left at the origin).
-fn compose_cell(doc: &Document, cell: &Cell, w: f64, opts: &ComposeOptions, (left_page, right_page): (bool, bool)) -> CellLayout {
+/// Does a cell's text show something of the page it is set on: a page number (this page's, the
+/// next or the previous), a section marker or a text variable, in the cell, its footnotes and
+/// endnotes, or a table inside it?
+fn shows_its_page(text: &designcraft_doc::Story) -> bool {
+    use designcraft_doc::story::{NEXT_PAGE_NUMBER, PAGE_NUMBER, PREV_PAGE_NUMBER, SECTION_MARKER};
+    fn any(st: &designcraft_doc::Story, depth: usize) -> bool {
+        st.text.contains([PAGE_NUMBER, NEXT_PAGE_NUMBER, PREV_PAGE_NUMBER, SECTION_MARKER])
+            || (depth < 32
+                && (st.tables.values().flat_map(|t| &t.cells).any(|c| any(&c.text, depth + 1))
+                    || st.notes.iter().chain(&st.endnotes).any(|n| any(&n.text, depth + 1))))
+    }
+    any(text, 0) || crate::vars::has_vars(text)
+}
+
+/// Whether frames `a` and `b` show the same page to the text set in them, on the same side of the
+/// spread (see [`compose_cell`]).
+fn same_page(a: &FrameSpec, b: &FrameSpec) -> bool {
+    a.page == b.page
+        && a.parent == b.parent
+        && a.page_name == b.page_name
+        && a.section_marker == b.section_marker
+        && a.left_page == b.left_page
+        && a.right_page == b.right_page
+}
+
+/// Compose a cell story at width `w` (content space, top-left at the origin). `host` is the frame
+/// the table is set in: the cell takes its page side, and its page numbers, section markers and
+/// text variables show the host's page as the host's own text does (a story composed for a page,
+/// a parent item, still shows the page in `opts`).
+fn compose_cell(doc: &Document, cell: &Cell, w: f64, opts: &ComposeOptions, host: &FrameSpec) -> CellLayout {
+    // The host's page reaches the cell's markers and variables through the options, not the
+    // measuring frame: a frame with a page would let a Next Odd or Even Page start move the cell's
+    // text on past its only frame.
+    let paged;
+    let opts = match host.page {
+        Some(page) if opts.page.is_none() => {
+            paged = ComposeOptions { page: Some(page), ..opts.clone() };
+            &paged
+        }
+        _ => opts,
+    };
     let mut spec = FrameSpec {
         id: ItemId(0),
         area: Rect::new(0.0, 0.0, w.max(1.0), 1.0e6),
@@ -219,13 +259,14 @@ fn compose_cell(doc: &Document, cell: &Cell, w: f64, opts: &ComposeOptions, (lef
         vertical: false,
         exclusions: vec![],
         outline: None,
-        page_name: opts.page_name.clone(),
-        section_marker: opts.section_marker.clone(),
-        page: opts.page,
-        parent: false,
+        page_name: host.page_name.clone(),
+        section_marker: host.section_marker.clone(),
+        page: None,
+        parent: host.parent,
         grid: None,
-        left_page,
-        right_page,
+        frame_grid: None,
+        left_page: host.left_page,
+        right_page: host.right_page,
         page_rect: None,
     };
     let mut cs = crate::compose(doc, &cell.text, std::slice::from_ref(&spec), opts);
@@ -334,18 +375,23 @@ pub(crate) fn place_table(
     }
     let col_rect = |cur: &Cursor| cur.clip(cols[cur.fi][cur.col.min(cols[cur.fi].len() - 1)]);
     let mut col = col_rect(cur);
-    // Column widths as set: a table wider than the measure runs past the frame's edge, as in
-    // InDesign (it isn't overset and doesn't shrink).
-    let avail = (col.width() - pp.left_indent - pp.right_indent).max(1.0);
+    // Column widths as set: a table wider than the measure overflows it, as in InDesign, instead
+    // of being scaled down to fit, which wrapped text that fits its column, and in a row of fixed
+    // height clipped it (#2171). The alignment below then starts it at the left indent.
     let widths: Vec<f64> = table.columns.iter().map(|c| c.width).collect();
     let total_w: f64 = widths.iter().sum();
-    let x_off = pp.left_indent
-        + match pp.align {
+    // Where the table starts in a column: indented, and centred or right-aligned in the measure;
+    // and whether it is pinned to the start because it is wider than the measure.
+    let offset_in = |col: Rect| -> (f64, bool) {
+        let avail = (col.width() - pp.left_indent - pp.right_indent).max(1.0);
+        let align_off = match pp.align {
             Align::Center | Align::CenterJustified => (avail - total_w) / 2.0,
             Align::Right | Align::RightJustified => avail - total_w,
             _ => 0.0,
-        }
-        .max(0.0);
+        };
+        (pp.left_indent + align_off.max(0.0), align_off < 0.0)
+    };
+    let (mut x_off, mut pinned_to_start) = offset_in(col);
     let mut colx = vec![0.0; widths.len() + 1];
     for (i, w) in widths.iter().enumerate() {
         colx[i + 1] = colx[i] + w;
@@ -353,21 +399,33 @@ pub(crate) fn place_table(
     let (nr, nc) = (table.nrows(), table.ncols());
     let owners = table.owners();
     let is_owner = |r: usize, c: usize| owners[r * nc + c] == (r, c);
-    let side = (frames[cur.fi].left_page, frames[cur.fi].right_page);
-    // Compose every owner cell.
-    let mut layouts: Vec<Option<CellLayout>> = Vec::with_capacity(nr * nc);
-    for r in 0..nr {
-        for c in 0..nc {
-            if !is_owner(r, c) {
-                layouts.push(None);
-                continue;
+    let cell_opts = ComposeOptions { cell: true, ..opts.clone() };
+    let cell_w = |r: usize, c: usize| {
+        let cell = &table.cells[r * nc + c];
+        let cs = (cell.col_span.max(1) as usize).min(nc - c);
+        colx[c + cs] - colx[c] - cell.insets[1] - cell.insets[3]
+    };
+    // Compose every owner cell, for the page side of the frame it is set in.
+    let compose_all = |host: &FrameSpec| -> Vec<Option<CellLayout>> {
+        let mut layouts: Vec<Option<CellLayout>> = Vec::with_capacity(nr * nc);
+        for r in 0..nr {
+            for c in 0..nc {
+                if !is_owner(r, c) {
+                    layouts.push(None);
+                    continue;
+                }
+                layouts.push(Some(compose_cell(doc, &table.cells[r * nc + c], cell_w(r, c), &cell_opts, host)));
             }
-            let cell = &table.cells[r * nc + c];
-            let cs = (cell.col_span.max(1) as usize).min(nc - c);
-            let w = colx[c + cs] - colx[c] - cell.insets[1] - cell.insets[3];
-            layouts.push(Some(compose_cell(doc, cell, w, opts, side)));
         }
-    }
+        layouts
+    };
+    let mut host = &frames[cur.fi];
+    let mut layouts = compose_all(host);
+    // A fragment set on another page than the host's (the table moved on, or broke across a page)
+    // sets its cells that show their page again, in the frame it is set in, unless the story is
+    // composed for a page. The rows keep the heights measured in the host.
+    let paged: Vec<bool> = (0..nr * nc).map(|i| layouts[i].is_some() && shows_its_page(&table.cells[i].text)).collect();
+    let any_paged = opts.page.is_none() && paged.contains(&true);
     // Row heights.
     let need = |r: usize, c: usize| -> f64 {
         let cell = &table.cells[r * nc + c];
@@ -432,8 +490,64 @@ pub(crate) fn place_table(
     // InDesign measures Space Before from the previous line's baseline (the descenders may hang
     // into it), as it measures text after the table from the table's bottom.
     let mut y = match cur.last_baseline {
-        Some(b) => b + cur.pending + o.space_before,
+        // A table's space after does not carry into a table directly below it (only the next table's
+        // space before counts).
+        Some(b) => b + if cur.after_table { 0.0 } else { cur.pending } + o.space_before,
         None => col.y0,
+    };
+    // Table rows do not add story footnotes; cell-local notes are composed separately.
+    let column_reserve = |notes: &mut crate::notes::Notes, cur: &Cursor, col: Rect| {
+        let note_w = notes.area(&cols[cur.fi], cur.col).map_or(col.width(), |a| a.width());
+        let column = crate::notes::NoteColumn { frame_index: cur.fi, column_index: cur.col, width: note_w, frame: &frames[cur.fi] };
+        notes.reserve(doc, column, &[], opts)
+    };
+    let mut reserve = column_reserve(notes, cur, col);
+    // A keep-all anchor makes a table atomic: it moves to the first following column (in any
+    // frame) that holds it whole, at the widths composed for this column (a narrower column
+    // would need the table recomposed). When none does, it splits from here, as other tables do.
+    let whole_height: f64 = heights.iter().sum();
+    if pp.keep_all_lines && y + whole_height > col.y1 - reserve + 0.01 {
+        let here = cur.clone();
+        let mut found = None;
+        while found.is_none() {
+            cur.next_column(cols);
+            if cur.fi >= frames.len() {
+                break;
+            }
+            let c = col_rect(cur);
+            let c_reserve = column_reserve(notes, cur, c);
+            if c.y0 + whole_height <= c.y1 - c_reserve + 0.01 && pp.left_indent + total_w + pp.right_indent <= c.width() + 0.01 {
+                found = Some((c, c_reserve));
+            }
+        }
+        match found {
+            Some((c, c_reserve)) => {
+                col = c;
+                reserve = c_reserve;
+                y = c.y0;
+                // The table sits in this column: its offset is this column's, and its cells are
+                // set for the page (and side of the spine) of the frame it landed in.
+                (x_off, pinned_to_start) = offset_in(c);
+                if !same_page(host, &frames[cur.fi]) {
+                    host = &frames[cur.fi];
+                    layouts = compose_all(host);
+                }
+            }
+            None => *cur = here,
+        }
+    }
+    let relaid_for = |cur: &Cursor, rows: &[(usize, f64, bool)]| -> HashMap<usize, CellLayout> {
+        let frame = &frames[cur.fi];
+        if !any_paged || same_page(host, frame) {
+            return HashMap::new();
+        }
+        let mut out = HashMap::new();
+        for &(r, _, _) in rows {
+            for c in (0..nc).filter(|&c| paged[r * nc + c]) {
+                out.entry(r * nc + c).or_insert_with(|| compose_cell(doc, &table.cells[r * nc + c], cell_w(r, c), &cell_opts, frame));
+            }
+        }
+        out
     };
     let mut frag_rows: Vec<(usize, f64, bool)> = Vec::new(); // (row, y, repeated)
     let mut first_frag = true;
@@ -446,13 +560,6 @@ pub(crate) fn place_table(
         }
     };
     place_rows(0..header, &mut y, false, &mut frag_rows);
-    // Table rows do not add story footnotes; cell-local notes are composed separately.
-    let column_reserve = |notes: &mut crate::notes::Notes, cur: &Cursor, col: Rect| {
-        let note_w = notes.area(&cols[cur.fi], cur.col).map_or(col.width(), |a| a.width());
-        let column = crate::notes::NoteColumn { frame_index: cur.fi, column_index: cur.col, width: note_w, frame: &frames[cur.fi] };
-        notes.reserve(doc, column, &[], opts)
-    };
-    let mut reserve = column_reserve(notes, cur, col);
     let mut r = header;
     loop {
         let bottom = col.y1 - reserve;
@@ -479,7 +586,25 @@ pub(crate) fn place_table(
             if o.repeat_footer {
                 place_rows(body_end..nr, &mut y, true, &mut frag_rows);
             }
-            emit(table, anchor, pi, &frag_rows, &heights, &colx, col.x0 + x_off, top, y, first_frag, false, &layouts, &owners, cur, col, out);
+            let relaid = relaid_for(cur, &frag_rows);
+            emit(
+                table,
+                anchor,
+                pi,
+                &frag_rows,
+                &heights,
+                &colx,
+                (col.x0 + x_off, pinned_to_start),
+                top,
+                y,
+                first_frag,
+                false,
+                (&layouts, &relaid),
+                &owners,
+                cur,
+                col,
+                out,
+            );
             first_frag = false;
         }
         let was_first = first_frag;
@@ -501,9 +626,28 @@ pub(crate) fn place_table(
         }
     }
     place_rows(body_end..nr, &mut y, false, &mut frag_rows);
-    emit(table, anchor, pi, &frag_rows, &heights, &colx, col.x0 + x_off, top, y, first_frag, true, &layouts, &owners, cur, col, out);
+    let relaid = relaid_for(cur, &frag_rows);
+    emit(
+        table,
+        anchor,
+        pi,
+        &frag_rows,
+        &heights,
+        &colx,
+        (col.x0 + x_off, pinned_to_start),
+        top,
+        y,
+        first_frag,
+        true,
+        (&layouts, &relaid),
+        &owners,
+        cur,
+        col,
+        out,
+    );
     cur.last_baseline = Some(y);
     cur.last_descent = 0.0;
+    cur.after_table = true;
     cur.pending = o.space_after;
     true
 }
@@ -533,6 +677,8 @@ fn clip_overset(lay: &CellLayout, clip_height: f64) -> Arc<ComposedStory> {
 }
 
 /// Build one fragment from its rows and push it (with its glyph-less line) to the current frame.
+/// `layouts` are the cells as composed in the table's host, and those set again for this
+/// fragment's page (by cell index).
 #[allow(clippy::too_many_arguments)]
 fn emit(
     table: &Table,
@@ -541,12 +687,12 @@ fn emit(
     rows: &[(usize, f64, bool)],
     heights: &[f64],
     colx: &[f64],
-    x0: f64,
+    (x0, pinned_to_start): (f64, bool),
     top: f64,
     bottom: f64,
     first: bool,
     last: bool,
-    layouts: &[Option<CellLayout>],
+    (layouts, relaid): (&[Option<CellLayout>], &HashMap<usize, CellLayout>),
     owners: &[(usize, usize)],
     cur: &Cursor,
     col: Rect,
@@ -560,11 +706,7 @@ fn emit(
         row_top.entry(r).or_insert(y);
     }
     let ry = |r: usize| row_top.get(&r).copied();
-    let header = table.header_rows();
-    let body = table.body_rows();
-    let nbody = body.len();
     let mut cells = Vec::new();
-    let o = &table.options;
     let right = x0 + colx[nc];
     for &(r, y, repeated) in rows {
         for c in 0..nc {
@@ -581,19 +723,8 @@ fn emit(
             } else {
                 Rect::new(x0 + colx[c], y, x0 + colx[c + cs], y1)
             };
-            let fill = if cell.has_fill() {
-                Some((cell.fill.clone(), cell.fill_tint))
-            } else if body.contains(&r) {
-                let i = r - header;
-                o.alt_rows
-                    .as_ref()
-                    .and_then(|a| a.fill_for(i, nbody))
-                    .or_else(|| o.alt_cols.as_ref().and_then(|a| a.fill_for(c, nc)))
-                    .map(|(s, t)| (s.to_string(), t))
-            } else {
-                None
-            };
-            let Some(lay) = layouts.get(r * nc + c).and_then(Option::as_ref) else { continue };
+            let fill = table.drawn_fill(r, c).map(|(s, t)| (s.to_string(), t));
+            let Some(lay) = relaid.get(&(r * nc + c)).or_else(|| layouts.get(r * nc + c).and_then(Option::as_ref)) else { continue };
             let clip = Rect::new(rect.x0 + cell.insets[1], rect.y0 + cell.insets[0], rect.x1 - cell.insets[3], rect.y1 - cell.insets[2]);
             let space = clip.height() - lay.content_h;
             // Justify by the font-based height, not the ink: cells of one font share a baseline.
@@ -652,6 +783,8 @@ fn emit(
         hj: 0,
         keep_violation: false,
         drop_cap: None,
+        pinned_to_start,
+        cap_indent: 0.0,
     });
     ft.tables.push(TableFrag {
         table: table.id,
@@ -1144,7 +1277,11 @@ mod height_tests {
     }
 
     fn measure(cell: &Cell, width: f64) -> CellLayout {
-        compose_cell(&Document::new(&NewDocument::default()), cell, width, &ComposeOptions::default(), (false, false))
+        let mut doc = Document::new(&NewDocument::default());
+        let layer = doc.default_layer();
+        let (_, sid) = doc.add_text_frame(SpreadRef::Doc(0), Rect::new(0.0, 0.0, 200.0, 200.0), layer, "", ParaFormat::default()).unwrap();
+        let host = crate::frame_specs(&doc, sid).remove(0);
+        compose_cell(&doc, cell, width, &ComposeOptions::default(), &host)
     }
 
     fn compose_table(table: Table, height: f64) -> ComposedStory {
@@ -1450,7 +1587,10 @@ mod height_tests {
         doc.footnote_options.space_before = 6.0;
         let mut cell = text_cell("Reference.", 0.0);
         cell.text.insert_note(10, "A note that needs room.", ParaFormat::default());
-        let layout = compose_cell(&doc, &cell, 92.0, &ComposeOptions::default(), (false, false));
+        let layer = doc.default_layer();
+        let (_, sid) = doc.add_text_frame(SpreadRef::Doc(0), Rect::new(0.0, 0.0, 200.0, 200.0), layer, "", ParaFormat::default()).unwrap();
+        let host = crate::frame_specs(&doc, sid).remove(0);
+        let layout = compose_cell(&doc, &cell, 92.0, &ComposeOptions::default(), &host);
         let ft = &layout.text.frames[0];
         assert!(!ft.notes.is_empty() && ft.decos.iter().any(|d| d.paras.is_none()), "the cell has a note and its separator");
         let line = &ft.lines[0];
@@ -1697,6 +1837,34 @@ mod height_tests {
             assert!(placed.text.frames[0].objects.is_empty());
             assert!(placed.text.frames[0].tables.is_empty());
         }
+    }
+
+    /// A table wider than its frame keeps its column widths and overflows the frame, as in
+    /// InDesign. It used to be scaled down to the frame, so a number that fits its column wrapped,
+    /// and in a row of fixed height all but its first line was clipped: `-33.859.395` became `-`
+    /// in the PDF (#2171).
+    #[test]
+    fn a_table_wider_than_its_frame_keeps_its_column_widths() {
+        let number = "-1.234.567.890";
+        let cell = text_cell(number, 8.5);
+        let one_line = measure(&cell, 112.0);
+        assert_eq!(one_line.text.frames[0].lines.len(), 1, "the number fits its 120 pt column");
+        assert!(measure(&cell, 200.0 / 3.0 - 8.0).text.frames[0].lines.len() > 1, "and not a third of the 200 pt frame");
+        let mut table = Table::new(77, 1, 3, 0, 0, 360.0);
+        table.rows[0].mode = RowHeightMode::Exactly;
+        table.rows[0].height = one_line.content_h + 17.0;
+        table.cells[2] = cell;
+        let composed = compose_table(table, 200.0);
+        let frag = &composed.frames[0].tables[0];
+        for c in 0..3 {
+            let rect = frag.cell(0, c).unwrap().rect;
+            assert!((rect.width() - 120.0).abs() < 1e-6, "column {c} keeps its width: {rect:?}");
+            assert!((rect.x0 - 120.0 * c as f64).abs() < 1e-6, "column {c} starts after the others: {rect:?}");
+        }
+        assert!(frag.cell(0, 2).unwrap().rect.x1 > 200.0, "the table overflows the 200 pt frame");
+        let placed = frag.cell(0, 2).unwrap();
+        assert!(!placed.overset, "the number is not clipped");
+        assert_eq!(placed.text.frames[0].lines.len(), 1, "the number is on one line");
     }
 
     #[test]
